@@ -88,7 +88,7 @@ export default function JelajahiBarang() {
   return (
     <>
       <Navbar />
-      <main className="mx-auto w-full max-w-[1440px] px-5 pb-16 pt-8 sm:px-8 lg:px-12 xl:px-16">
+      <main className="mx-auto w-full max-w-360 px-5 pb-16 pt-8 sm:px-8 lg:px-12 xl:px-16">
         <section aria-labelledby="judul-jelajahi">
           <div className="mb-5">
             <h1
