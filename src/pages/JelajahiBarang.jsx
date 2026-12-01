@@ -8,15 +8,9 @@ import { getBarang } from "../services/barangService.js";
 import { IkonCari, IkonPanah } from "../components/Ikon.jsx";
 
 const urutanContoh = {
-  c1: 0,
-  c6: 1,
-  c2: 2,
-  c4: 3,
-  c3: 4,
-  c5: 5,
-  c7: 6,
-  c8: 7,
-  c9: 8,
+  c1: 0, c6: 1, c2: 2, c4: 3, c3: 4, c5: 5,
+  c7: 6, c8: 7, c9: 8, c10: 9, c11: 10, c12: 11,
+  c13: 12, c14: 13, c15: 14, c16: 15, c17: 16, c18: 17,
 };
 
 const kategoriFilter = [{ slug: "semua", nama: "Semua" }, ...kategori];
@@ -54,14 +48,8 @@ export default function JelajahiBarang() {
   const [cara, setCara] = useState("semua");
 
   const barang = useMemo(() => {
-    const tersimpan = getBarang();
-    const gabungan = [
-      ...tersimpan,
-      ...contohBarang.filter(
-        (contoh) => !tersimpan.some((item) => item.id === contoh.id),
-      ),
-    ];
-    return gabungan;
+  const tersimpan = getBarang();
+  return tersimpan.length > 0 ? tersimpan : contohBarang;
   }, []);
 
   const hasil = useMemo(() => {

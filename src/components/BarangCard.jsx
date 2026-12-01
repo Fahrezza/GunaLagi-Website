@@ -29,19 +29,26 @@ export default function BarangCard({ barang, hover = false }) {
         </div>
       </div>
 
-      {foto ? (
-        <img
-          src={foto}
-          alt={nama}
-          loading="lazy"
-          className="aspect-4/3 w-full rounded-md object-cover"
-        />
-      ) : (
-        <div
-          className="aspect-4/3 w-full rounded-md bg-neutral-200"
-          aria-hidden="true"
-        />
-      )}
+     {foto ? (
+  <div className="relative aspect-4/3 w-full overflow-hidden rounded-md bg-neutral-200">
+    <img
+      src={foto}
+      alt=""
+      aria-hidden="true"
+      loading="lazy"
+      className="absolute inset-0 size-full scale-110 object-cover blur-xl"
+    />
+    <img
+      src={foto}
+      alt={nama}
+      loading="lazy"
+      onError={(e) => { e.currentTarget.style.visibility = "hidden"; }}
+      className="relative size-full object-contain"
+    />
+  </div>
+) : (
+  <div className="aspect-4/3 w-full rounded-md bg-neutral-200" aria-hidden="true" />
+)}
 
       <div className="flex flex-1 flex-col">
         <h3 className="text-sm font-semibold text-neutral-900">
