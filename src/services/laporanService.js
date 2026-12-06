@@ -1,4 +1,5 @@
 import { getSession } from "./authService.js";
+import { api, USE_API } from "./api.js";
 
 const KEY = "laporan";
 
@@ -13,11 +14,19 @@ function baca() {
 
 // data: { barangId, alasan, keterangan }
 export async function kirimLaporan({ barangId, alasan, keterangan }) {
+  if (USE_API) {
+    try {
+      return await api("/laporan", { method: "POST", body: { barangId, alasan, keterangan } });
+    } catch (e) {
+      throw new Error(e.message || "Gagal mengirim laporan. Coba lagi.");
+    }
+  }
+
   const pelapor = getSession()?.email ?? "";
   const semua = baca();
 
   if (pelapor && semua.some((l) => l.barangId === barangId && l.pelapor === pelapor)) {
-    throw new Error("Kamu sudah melaporkan barang ini. Laporanmu sedang kami periksa.");
+    throw new Error("Kamu sudah melaporkan barang ini.");
   }
 
   const baru = {
