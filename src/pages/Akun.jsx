@@ -1,4 +1,4 @@
-import { useState } from "react";
+﻿import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { getProfil } from "../services/authService";
 import { getBarangSaya } from "../services/barangService";
@@ -23,7 +23,12 @@ export default function Akun() {
   const [tab, setTab] = useState("barang");
   const [pesan, setPesan] = useState(location.state?.pesan ?? "");
   const [profil] = useState(() => getProfil());
-  const [barang] = useState(() => getBarangSaya());
+  const [barang, setBarang] = useState([]);
+  useEffect(() => {
+    let batal = false;
+    getBarangSaya().then((d) => { if (!batal) setBarang(d); }).catch(() => {});
+    return () => { batal = true; };
+  }, []);
   const [riwayat] = useState(() => getRiwayat());
 
   if (!profil) return null;
@@ -36,7 +41,7 @@ export default function Akun() {
       {pesan && (
         <div role="status" className="fixed right-6 top-6 z-50 flex items-center gap-3 rounded-lg bg-green-800 px-4 py-3 text-sm text-white shadow-lg">
           {pesan}
-          <button type="button" onClick={() => setPesan("")} aria-label="Tutup">✕</button>
+          <button type="button" onClick={() => setPesan("")} aria-label="Tutup">âœ•</button>
         </div>
       )}
       <ProfilHeader profil={profil} jumlahBagikan={barang.length} jumlahTerima={terima} />

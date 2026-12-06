@@ -3,14 +3,17 @@ import { Link, useSearchParams } from "react-router-dom";
 import Navbar from "../components/Navbar.jsx";
 import DaftarPercakapan from "../components/pesan/DaftarPercakapan.jsx";
 import JendelaChat from "../components/pesan/JendelaChat.jsx";
-import { getProfil } from "../services/authService.js";
 import {
   bukaPercakapanBarang,
+  getIdSaya,
   getPercakapan,
   getPercakapanById,
+  kirimLewatSocket,
   kirimPesan,
   tandaiDibaca,
 } from "../services/pesanService.js";
+import { USE_API } from "../services/api.js";
+import { getSocket } from "../services/socket.js";
 
 export default function Pesan() {
   const [params, setParams] = useSearchParams();
@@ -20,7 +23,7 @@ export default function Pesan() {
   const namaParam = params.get("nama");
   const kotaParam = params.get("kota");
 
-  const [saya] = useState(() => getProfil()?.email ?? "");
+  const [saya] = useState(() => getIdSaya());
   const [daftar, setDaftar] = useState([]);
   const [aktif, setAktif] = useState(null);
   const [cari, setCari] = useState("");
@@ -54,10 +57,9 @@ export default function Pesan() {
     return () => {
       batal = true;
     };
-  }, [barangParam, setParams]);
+  }, [barangParam, dengan, namaParam, kotaParam, setParams]);
 
-  // Muat data, dengarkan tab lain, dan cek berkala.
-  // Saat backend siap, ganti bagian ini dengan polling ke server atau WebSocket.
+  // Muat data. Polling jadi cadangan: 5 detik di localStorage, 15 detik saat WebSocket aktif.
   useEffect(() => {
     segarkan().catch(() => {
       setInfo("Gagal memuat pesan. Coba muat ulang halaman.");
@@ -67,12 +69,33 @@ export default function Pesan() {
       if (e.key === null || e.key === "pesan") segarkan();
     };
     window.addEventListener("storage", saatStorage);
-    const timer = setInterval(segarkan, 5000);
+    const timer = setInterval(segarkan, USE_API ? 15000 : 5000);
     return () => {
       window.removeEventListener("storage", saatStorage);
       clearInterval(timer);
     };
   }, [segarkan]);
+
+  // WebSocket: pesan langsung muncul tanpa menunggu polling.
+  useEffect(() => {
+    if (!USE_API) return;
+    const s = getSocket();
+    const muatUlang = () => segarkan().catch(() => {});
+    const saatSambung = () => {
+      if (cParam) s.emit("gabung", cParam);
+      muatUlang(); // ambil pesan yang terlewat saat putus
+    };
+    s.on("connect", saatSambung);
+    s.on("pesan", muatUlang);
+    s.on("baru", muatUlang);
+    if (s.connected) saatSambung();
+    return () => {
+      if (cParam) s.emit("keluar", cParam);
+      s.off("connect", saatSambung);
+      s.off("pesan", muatUlang);
+      s.off("baru", muatUlang);
+    };
+  }, [cParam, segarkan]);
 
   // Percakapan yang dibuka dianggap sudah dibaca.
   useEffect(() => {
@@ -82,7 +105,8 @@ export default function Pesan() {
   }, [aktif, segarkan]);
 
   const kirim = async (teks) => {
-    await kirimPesan(aktif.id, teks);
+    if (USE_API) await kirimLewatSocket(aktif.id, teks);
+    else await kirimPesan(aktif.id, teks);
     await segarkan();
   };
 

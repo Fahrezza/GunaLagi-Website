@@ -5,11 +5,45 @@ import ProfileMenu from "./ProfileMenu.jsx";
 import { IkonCari, IkonPlus } from "./Ikon.jsx";
 import { getSession } from "../services/authService.js";
 import { getJumlahBelumDibaca } from "../services/pesanService.js";
+import { USE_API } from "../services/api.js";
+import { getSocket } from "../services/socket.js";
 
 const kelasMenu = ({ isActive }) =>
   isActive
     ? "text-sm font-semibold text-neutral-950"
     : "text-sm text-neutral-600 underline-offset-4 transition hover:text-neutral-900 hover:underline";
+
+// Jumlah pesan belum dibaca untuk lencana menu Pesan.
+// Mode API: diperbarui lewat event socket "baru", polling hanya cadangan.
+function useBelumDibaca(aktif) {
+  const [jumlah, setJumlah] = useState(0);
+
+  useEffect(() => {
+    if (!aktif) return;
+    let batal = false;
+    const muat = () =>
+      getJumlahBelumDibaca()
+        .then((n) => {
+          if (!batal) setJumlah(n);
+        })
+        .catch(() => {});
+
+    muat();
+    const timer = setInterval(muat, USE_API ? 15000 : 3000);
+    window.addEventListener("storage", muat);
+    const socket = USE_API ? getSocket() : null;
+    socket?.on("baru", muat);
+
+    return () => {
+      batal = true;
+      clearInterval(timer);
+      window.removeEventListener("storage", muat);
+      socket?.off("baru", muat);
+    };
+  }, [aktif]);
+
+  return jumlah;
+}
 
 function KolomCari({ awal, tujuan }) {
   const navigate = useNavigate();
@@ -43,25 +77,7 @@ export default function Navbar() {
   const [params] = useSearchParams();
   const [user] = useState(getSession);
   const awal = params.get("cari") ?? "";
-  const [belumDibaca, setBelumDibaca] = useState(0);
-
-// Saat backend siap, ganti polling ini dengan endpoint jumlah pesan belum dibaca.
-useEffect(() => {
-  if (!user) return;
-  let batal = false;
-  const muat = () =>
-    getJumlahBelumDibaca()
-      .then((n) => { if (!batal) setBelumDibaca(n); })
-      .catch(() => {});
-  muat();
-  const timer = setInterval(muat, 5000);
-  window.addEventListener("storage", muat);
-  return () => {
-    batal = true;
-    clearInterval(timer);
-    window.removeEventListener("storage", muat);
-  };
-}, [user]);
+  const belumDibaca = useBelumDibaca(user);
 
   // Sudah login: Beranda mengarah ke /beranda. Belum login: ke Beranda publik.
   const berandaPath = user ? "/beranda" : "/";
@@ -78,7 +94,7 @@ useEffect(() => {
 
   return (
     <header className="sticky top-0 z-20 border-b border-neutral-200 bg-white">
-      <div className="mx-auto flex w-full max-w-[1920px] flex-wrap items-center gap-x-6 gap-y-3 px-5 py-3 sm:px-[4%] lg:px-[5%]">
+      <div className="mx-auto flex w-full max-w-480 flex-wrap items-center gap-x-6 gap-y-3 px-5 py-3 sm:px-[4%] lg:px-[5%]">
         <Link to={berandaPath} className="font-display text-lg font-bold">
           Guna<span className="text-lime-600">Lagi</span>
         </Link>

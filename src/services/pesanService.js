@@ -1,12 +1,12 @@
 ﻿import { getProfil } from "./authService";
 import { getBarangById } from "./detailBarangService.js";
+import { api, USE_API } from "./api.js";
+import { getSocket } from "./socket.js";
 
 const KEY = "pesan";
 
-// Bentuk satu percakapan di penyimpanan:
-// { id, barang: {id, nama, foto, cara}, peserta: [{email, nama, kota, foto} x2],
-//   pesan: [{id, dari(email), teks, waktu}], dibaca: {email: waktu}, diubah }
-// Semua fungsi async supaya nanti bisa diganti fetch ke server tanpa mengubah halaman.
+// Bentuk percakapan yang dikembalikan service (sama untuk localStorage dan API):
+// { id, barang:{id,nama,foto,cara}, lawan:{nama,kota,foto}, pesan:[{id,dari,teks,waktu}], terakhir, belumDibaca }
 
 function baca() {
   try {
@@ -27,7 +27,13 @@ function saya() {
   return p;
 }
 
-// Mengubah rekaman menjadi sudut pandang pengguna yang login.
+// Identitas pada field "dari": email (localStorage) atau id (API).
+export function getIdSaya() {
+  const p = getProfil();
+  if (!p) return "";
+  return USE_API ? String(p.id) : p.email;
+}
+
 function lihat(c, email) {
   const lawan = c.peserta.find((x) => x.email !== email) ?? { email: "", nama: "Pengguna", kota: "", foto: "" };
   const batas = c.dibaca?.[email] ?? "";
@@ -45,6 +51,8 @@ const milikSaya = (c, email) => c.peserta.some((x) => x.email === email);
 
 // Daftar percakapan yang sudah berisi pesan, terbaru di atas.
 export async function getPercakapan() {
+  if (USE_API) return api("/percakapan");
+
   const p = getProfil();
   if (!p) return [];
   return baca()
@@ -54,20 +62,39 @@ export async function getPercakapan() {
 }
 
 export async function getPercakapanById(id) {
+  if (USE_API) {
+    try {
+      return await api(`/percakapan/${id}`);
+    } catch {
+      return null;
+    }
+  }
+
   const p = getProfil();
   if (!p) return null;
   const c = baca().find((x) => x.id === id && milikSaya(x, p.email));
   return c ? lihat(c, p.email) : null;
 }
 
-// Buka percakapan untuk satu barang. Tanpa lawanAwal, lawannya pemilik barang
-// (tombol "Hubungi Pemilik"). Dengan lawanAwal, lawannya orang itu (tombol Chat di Permintaan Masuk).
+// Tanpa lawanAwal, lawannya pemilik barang (tombol Hubungi Pemilik).
+// Dengan lawanAwal, lawannya orang itu (tombol Chat di Permintaan Masuk).
+// Hasil: percakapan, { sendiri: true } kalau barang milik sendiri, atau null kalau barang tidak ada.
 export async function bukaPercakapanBarang(barangId, lawanAwal = null) {
+  if (USE_API) {
+    try {
+      return await api("/percakapan", {
+        method: "POST",
+        body: { barangId, denganId: lawanAwal?.email },
+      });
+    } catch {
+      return null;
+    }
+  }
+
   const p = saya();
   const barang = await getBarangById(barangId);
   if (!barang) return null;
 
-  // Barang contoh tidak punya email pemilik, jadi dibuatkan identitas pengganti.
   const lawan = lawanAwal?.email
     ? lawanAwal
     : {
@@ -105,10 +132,15 @@ export async function bukaPercakapanBarang(barangId, lawanAwal = null) {
 }
 
 export async function kirimPesan(id, teks) {
-  const p = saya();
   const isi = String(teks ?? "").trim();
   if (!isi) throw new Error("Pesan kosong");
 
+  if (USE_API) {
+    await api(`/percakapan/${id}/pesan`, { method: "POST", body: { teks: isi } });
+    return getPercakapanById(id);
+  }
+
+  const p = saya();
   const semua = baca();
   const c = semua.find((x) => x.id === id && milikSaya(x, p.email));
   if (!c) throw new Error("Percakapan tidak ditemukan");
@@ -122,6 +154,11 @@ export async function kirimPesan(id, teks) {
 }
 
 export async function tandaiDibaca(id) {
+  if (USE_API) {
+    await api(`/percakapan/${id}/dibaca`, { method: "POST" });
+    return;
+  }
+
   const p = saya();
   const semua = baca();
   const c = semua.find((x) => x.id === id && milikSaya(x, p.email));
@@ -132,6 +169,21 @@ export async function tandaiDibaca(id) {
 
 // Untuk lencana di Navbar.
 export async function getJumlahBelumDibaca() {
+  if (USE_API) {
+    const r = await api("/percakapan/belum-dibaca");
+    return r.jumlah ?? 0;
+  }
   const daftar = await getPercakapan();
   return daftar.reduce((n, c) => n + c.belumDibaca, 0);
+}
+
+export function kirimLewatSocket(cid, teks) {
+  const s = getSocket();
+  if (!s.connected) return kirimPesan(cid, teks);
+  return new Promise((resolve, reject) => {
+    s.timeout(8000).emit("kirim", { cid, teks }, (err, res) => {
+      if (err || !res?.ok) reject(new Error("Gagal mengirim"));
+      else resolve(res.pesan);
+    });
+  });
 }

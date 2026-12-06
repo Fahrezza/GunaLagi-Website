@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { logout } from "../services/authService.js";
 import { IkonUser, IkonTukar, IkonKeluar, IkonPanah } from "./Ikon.jsx";
+import { putusSocket } from "../services/socket.js";
 
 const kelasItem =
   "flex w-full items-center gap-3 px-5 py-2.5 text-left text-sm font-semibold text-forest transition hover:bg-lime-soft";
@@ -29,10 +30,11 @@ export default function ProfileMenu({ user }) {
     };
   }, [buka]);
 
-  const keluar = () => {
+    const keluar = () => {
     logout();
+    putusSocket();
     navigate("/", { replace: true });
-  };
+    };
 
   const inisial = (user?.name ?? "?").trim().charAt(0).toUpperCase();
 

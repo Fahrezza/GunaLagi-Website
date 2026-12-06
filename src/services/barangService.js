@@ -1,12 +1,13 @@
-import { getProfil } from "./authService";
+﻿import { getProfil, getSession } from "./authService.js";
 import { kecilkanGambar } from "../utils/gambar.js";
-import { getSession } from "./authService.js";
 import { CARA } from "../data/opsiBarang.js";
+import { api, USE_API } from "./api.js";
+import { petakanBarang } from "./pemetaanBarang.js";
 
 const KEY = "barang";
 
-// Dibaca Beranda. Berisi barang yang dibagikan lewat halaman Bagikan Barang.
-export function getBarang() {
+// Versi sinkron dari localStorage. Dipakai di dalam service dan sebagai nilai awal hook.
+export function getBarangLokal() {
   try {
     const data = JSON.parse(localStorage.getItem(KEY));
     return Array.isArray(data) ? data : [];
@@ -15,10 +16,14 @@ export function getBarang() {
   }
 }
 
-// Dipakai halaman Bagikan Barang.
-// data: { nama, kategoriBarang, deskripsi, catatan, kondisi, cara, foto: File[] }
-// Halaman hanya mengirim data mentah. Penyimpanan dan pemilik ditentukan di sini,
-// jadi saat database siap, hanya fungsi ini yang diganti.
+// Semua barang yang dibagikan. Mode API: dari database.
+export async function getBarang() {
+  if (!USE_API) return getBarangLokal();
+  const daftar = await api("/barang");
+  return daftar.map(petakanBarang);
+}
+
+// data: { nama, kategoriBarang, deskripsi, catatan, kondisi, cara, alamat, foto: File[] }
 export async function tambahBarang(data) {
   const user = getSession();
 
@@ -27,6 +32,24 @@ export async function tambahBarang(data) {
     foto = await Promise.all(data.foto.map((f) => kecilkanGambar(f)));
   } catch {
     throw new Error("Foto tidak dapat diproses. Coba gunakan foto JPG atau PNG lain.");
+  }
+
+  if (USE_API) {
+    const r = await api("/barang", {
+      method: "POST",
+      body: {
+        nama: data.nama,
+        deskripsi: data.deskripsi,
+        catatan: data.catatan,
+        kategori_barang: data.kategoriBarang,
+        cara: data.cara,
+        kondisi: data.kondisi,
+        kota: user?.kota ?? "",
+        alamat: data.alamat?.trim() || null,
+        foto,
+      },
+    });
+    return { id: String(r.id) };
   }
 
   const cara = CARA.find((c) => c.id === data.cara);
@@ -43,22 +66,29 @@ export async function tambahBarang(data) {
     cara: data.cara,
     deskripsi: data.deskripsi,
     catatan: data.catatan,
+    alamat: data.alamat?.trim() || "",
     foto: foto[0] ?? "",
     fotoList: foto,
     dibuat: new Date().toISOString(),
   };
 
   try {
-    localStorage.setItem(KEY, JSON.stringify([baru, ...getBarang()]));
+    localStorage.setItem(KEY, JSON.stringify([baru, ...getBarangLokal()]));
   } catch {
     throw new Error("Penyimpanan browser penuh. Kurangi jumlah foto atau hapus barang lama.");
   }
   return baru;
 }
-export function getBarangSaya() {
+
+// Barang milik pengguna yang login.
+export async function getBarangSaya() {
   const p = getProfil();
   if (!p) return [];
-  return getBarang()
+  if (USE_API) {
+    const daftar = await api("/barang/saya");
+    return daftar.map(petakanBarang).map((b) => ({ ...b, pemilik: p.name, kota: p.kota || b.kota }));
+  }
+  return getBarangLokal()
     .filter((b) => b.pemilikEmail === p.email)
     .map((b) => ({ ...b, pemilik: p.name, kota: p.kota || b.kota }));
 }

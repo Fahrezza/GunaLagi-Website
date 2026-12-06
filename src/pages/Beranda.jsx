@@ -1,22 +1,18 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import Navbar from "../components/Navbar.jsx";
 import HeroSection from "../components/beranda/HeroSection.jsx";
 import LangkahSection from "../components/beranda/LangkahSection.jsx";
 import RekomendasiSection from "../components/beranda/RekomendasiSection.jsx";
 import FooterCta from "../components/beranda/FooterCta.jsx";
-import { getBarang } from "../services/barangService.js";
-import { contohBarang } from "../data/contohBarang.js";
+import { useBarang } from "../hooks/useBarang.js";
 
 export default function Beranda() {
   const [params] = useSearchParams();
   const kataKunci = (params.get("cari") ?? "").trim();
   const rekomendasiRef = useRef(null);
   // Barang asli dipakai kalau ada. Kartu contoh hanya tampil saat belum ada barang sama sekali.
-  const [semuaBarang] = useState(() => {
-  const asli = getBarang();
-  return asli.length > 0 ? asli : contohBarang;
-  });
+  const { barang: semuaBarang } = useBarang();
 
   const hasil = kataKunci
     ? semuaBarang.filter((b) =>

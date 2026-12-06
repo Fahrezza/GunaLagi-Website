@@ -11,7 +11,7 @@ import { KONDISI, CARA } from "../data/opsiBarang.js";
 import { kategori } from "../data/kategori.js";
 import { tambahBarang } from "../services/barangService.js";
 
-const awal = { nama: "", kategori: "", deskripsi: "", catatan: "", kondisi: "", cara: "" };
+const awal = { nama: "", kategori: "", deskripsi: "", catatan: "", kondisi: "", cara: "", alamat: "" };
 
 function periksa(form, jumlahFoto) {
   const e = {};
@@ -77,6 +77,7 @@ export default function BagikanBarang() {
         catatan: form.catatan.trim(),
         kondisi: form.kondisi,
         cara: form.cara,
+        alamat: form.alamat.trim(),
         foto: foto.map((f) => f.file),
       });
       kosongkan();
@@ -109,6 +110,22 @@ export default function BagikanBarang() {
               error={errors.foto}
             />
             <InformasiBarang nilai={form} onUbah={ubah} errors={errors} />
+            <section className="rounded-xl border border-neutral-300 bg-neutral-100 p-5">
+            <label htmlFor="alamat" className="text-sm font-semibold text-forest">
+            Alamat pengambilan <span className="font-normal text-neutral-500">(opsional)</span>
+            </label>
+          <input
+            id="alamat"
+            value={form.alamat}
+            maxLength={200}
+            onChange={(e) => ubah("alamat", e.target.value)}
+            placeholder="Contoh: Jl. Melati No. 5, Batam Kota"
+            className="mt-2 h-10 w-full rounded-lg border border-neutral-300 bg-white px-3 text-sm outline-none focus:border-green-700 focus:ring-2 focus:ring-lime-300/60"
+          />
+          <p className="mt-1.5 text-xs text-neutral-500">
+          Tidak ditampilkan di halaman barang. Hanya dipakai saat ada yang menanyakan lewat chat.
+          </p>
+          </section>
             <PilihanKartu
               judul="Kondisi Barang"
               bantuan="Pilih kondisi barang yang sesuai dengan keadaan barang yang ingin anda berikan."

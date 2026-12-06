@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+﻿import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import Navbar from "../components/Navbar.jsx";
 import BarangCard from "../components/BarangCard.jsx";
-import { contohBarang } from "../data/contohBarang.js";
 import { kategori } from "../data/kategori.js";
-import { getBarang } from "../services/barangService.js";
+import { useBarang } from "../hooks/useBarang.js";
 import { IkonCari, IkonPanah } from "../components/Ikon.jsx";
 
 const urutanContoh = {
@@ -47,10 +46,7 @@ export default function JelajahiBarang() {
   const [filterBuka, setFilterBuka] = useState(false);
   const [cara, setCara] = useState("semua");
 
-  const barang = useMemo(() => {
-  const tersimpan = getBarang();
-  return tersimpan.length > 0 ? tersimpan : contohBarang;
-  }, []);
+  const { barang } = useBarang();
 
   const hasil = useMemo(() => {
     const q = kata.trim().toLocaleLowerCase("id");
