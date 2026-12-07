@@ -1,3 +1,4 @@
+
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
 
 // true = frontend saja (akun disimulasikan di localStorage)
@@ -7,10 +8,16 @@ const USE_MOCK_AUTH = import.meta.env.VITE_USE_MOCK_AUTH === "true";
 const TOKEN_KEY = "token";
 const SESSION_KEY = "user";
 const MOCK_USERS_KEY = "mock_users";
-const PROFIL_KEY = "gunalagi_profil"; // data profil tambahan, per email
+const PROFIL_KEY = "gunalagi_profil";
 
 const DEFAULT_MOCK_USERS = [
-  { id: 1, nama: "Demo User", username: "demo", email: "demo@gmail.com", password: "12345678" },
+  {
+    id: 1,
+    nama: "Demo User",
+    username: "demo",
+    email: "demo@gmail.com",
+    password: "12345678",
+  },
 ];
 
 function bacaJson(kunci, awal) {
@@ -38,18 +45,29 @@ function saveSession(user, token) {
     username: user.username,
     email: user.email,
   };
+
   localStorage.setItem(TOKEN_KEY, token);
   localStorage.setItem(SESSION_KEY, JSON.stringify(sessionUser));
+
   return sessionUser;
 }
 
+// Request API
 async function request(endpoint, options = {}) {
   const response = await fetch(`${API_URL}${endpoint}`, {
     ...options,
-    headers: { "Content-Type": "application/json", ...options.headers },
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
   });
+
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.message || "Terjadi kesalahan pada server");
+
+  if (!response.ok) {
+    throw new Error(data.message || "Terjadi kesalahan pada server");
+  }
+
   return data;
 }
 
@@ -59,14 +77,22 @@ export async function register({ nama, email, username, password }) {
   try {
     if (USE_MOCK_AUTH) {
       const users = getMockUsers();
+
       const ada = users.some(
         (u) =>
           u.email.toLowerCase() === email.toLowerCase() ||
           u.username.toLowerCase() === username.toLowerCase()
       );
-      if (ada) throw new Error("Email atau username sudah digunakan");
 
-      saveMockUsers([...users, { id: Date.now(), nama, email, username, password }]);
+      if (ada) {
+        throw new Error("Email atau username sudah digunakan");
+      }
+
+      saveMockUsers([
+        ...users,
+        { id: Date.now(), nama, email, username, password },
+      ]);
+
       return { ok: true };
     }
 
@@ -74,6 +100,7 @@ export async function register({ nama, email, username, password }) {
       method: "POST",
       body: JSON.stringify({ nama, email, username, password }),
     });
+
     return { ok: true };
   } catch (error) {
     return { ok: false, error: error.message };
@@ -84,39 +111,51 @@ export async function login(identifier, password) {
   try {
     if (USE_MOCK_AUTH) {
       const kunci = identifier.toLowerCase();
+
       const user = getMockUsers().find(
-        (u) => u.email.toLowerCase() === kunci || u.username.toLowerCase() === kunci
+        (u) =>
+          u.email.toLowerCase() === kunci ||
+          u.username.toLowerCase() === kunci
       );
+
       if (!user || user.password !== password) {
         throw new Error("Username/email atau password salah");
       }
-      return { ok: true, user: saveSession(user, "mock-token") };
+
+      return {
+        ok: true,
+        user: saveSession(user, "mock-token"),
+      };
     }
 
     const data = await request("/auth/login", {
       method: "POST",
       body: JSON.stringify({ identifier, password }),
     });
-    return { ok: true, user: saveSession(data.user, data.token) };
+
+    return {
+      ok: true,
+      user: saveSession(data.user, data.token),
+    };
   } catch (error) {
     return { ok: false, error: error.message };
   }
 }
 
-// Sesi dasar digabung dengan profil tambahan (kota, provinsi, foto, nama baru).
+// ===== Sesi =====
+
 export function getSession() {
   try {
     const token = localStorage.getItem(TOKEN_KEY);
     const user = JSON.parse(localStorage.getItem(SESSION_KEY));
+
     if (!token || !user) return null;
 
-    // Token simulasi tidak berlaku saat memakai backend asli.
-    if (!USE_MOCK_AUTH && token === "mock-token") return null;
+    if (!USE_MOCK_AUTH && token === "mock-token") {
+      return null;
+    }
 
-    const tambahan = bacaJson(PROFIL_KEY, {})[user.email] ?? {};
-    const gabungan = { ...user, ...tambahan };
-    if (tambahan.name) gabungan.nama = tambahan.name;
-    return gabungan;
+    return user;
   } catch {
     return null;
   }
@@ -132,35 +171,134 @@ export function logout() {
 }
 
 // ===== Profil =====
-// Saat backend punya endpoint profil, ganti isi dua fungsi ini dengan fetch.
 
-export function getProfil() {
-  const sesi = getSession();
-  if (!sesi) return null;
+// Mengambil profil dari backend MySQL
+export async function getProfil() {
+  const token = getToken();
 
-  // Akun lama diberi tanggal bergabung saat pertama kali dibuka.
-  let dibuat = sesi.dibuat;
-  if (!dibuat) {
-    dibuat = new Date().toISOString();
-    const semua = bacaJson(PROFIL_KEY, {});
-    semua[sesi.email] = { ...semua[sesi.email], dibuat };
-    localStorage.setItem(PROFIL_KEY, JSON.stringify(semua));
+  if (!token) {
+    throw new Error("Belum login");
   }
 
-  return { kota: "", provinsi: "", picture: "", ...sesi, dibuat };
+  if (USE_MOCK_AUTH) {
+    const sesi = getSession();
+
+    if (!sesi) return null;
+
+    const tambahan = bacaJson(PROFIL_KEY, {})[sesi.email] ?? {};
+
+    return {
+      ...sesi,
+      ...tambahan,
+      name: tambahan.name || sesi.name || sesi.nama,
+      picture: tambahan.picture || "",
+      kota: tambahan.kota || "",
+      provinsi: tambahan.provinsi || "",
+    };
+  }
+
+  const data = await request("/profil", {
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+
+  const user = data.user;
+
+  // Sinkronisasi sesi dasar
+  saveSession(user, token);
+
+  return {
+    ...user,
+    name: user.nama,
+    picture: user.foto_profil || "",
+    kota: user.kota || "",
+    provinsi: user.provinsi || "",
+  };
 }
 
+// Memperbarui profil ke database MySQL
 export async function perbaruiProfil(patch) {
-  const sesi = getSession();
-  if (!sesi) throw new Error("Belum login");
+  const token = getToken();
 
-  const boleh = {};
-  for (const k of ["name", "kota", "provinsi", "picture"]) {
-    if (k in patch) boleh[k] = patch[k];
+  if (!token) {
+    throw new Error("Belum login");
   }
 
-  const semua = bacaJson(PROFIL_KEY, {});
-  semua[sesi.email] = { ...semua[sesi.email], ...boleh };
-  localStorage.setItem(PROFIL_KEY, JSON.stringify(semua));
-  return getSession();
+  if (USE_MOCK_AUTH) {
+    const sesi = getSession();
+
+    if (!sesi) {
+      throw new Error("Belum login");
+    }
+
+    const semua = bacaJson(PROFIL_KEY, {});
+
+    semua[sesi.email] = {
+      ...semua[sesi.email],
+      ...patch,
+    };
+
+    localStorage.setItem(PROFIL_KEY, JSON.stringify(semua));
+
+    return {
+      ...sesi,
+      ...semua[sesi.email],
+    };
+  }
+
+  const payload = {
+    nama: patch.name,
+    kota: patch.kota,
+    provinsi: patch.provinsi,
+  };
+
+  const data = await request("/profil", {
+    method: "PUT",
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  });
+
+  const user = data.user;
+
+  // Perbarui sesi dasar setelah data berhasil disimpan
+  saveSession(user, token);
+
+  return {
+    ...user,
+    name: user.nama,
+    picture: user.foto_profil || "",
+    kota: user.kota || "",
+    provinsi: user.provinsi || "",
+  };
+}
+
+
+export async function uploadFotoProfil(file) {
+  const token = getToken();
+
+  if (!token) {
+    throw new Error("Belum login");
+  }
+
+  const formData = new FormData();
+  formData.append("foto", file);
+
+  const response = await fetch(`${API_URL}/profil/foto`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+    body: formData,
+  });
+
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(data.message || "Gagal mengunggah foto profil");
+  }
+
+  return data;
 }

@@ -1,10 +1,28 @@
+
 import { useEffect, useState } from "react";
 import { Link, NavLink, useNavigate, useSearchParams } from "react-router-dom";
 import ActionButton from "./ActionButton.jsx";
 import ProfileMenu from "./ProfileMenu.jsx";
 import { IkonCari, IkonPlus } from "./Ikon.jsx";
-import { getSession } from "../services/authService.js";
+import {
+  getSession,
+  getProfil,
+} from "../services/authService.js";
 import { getJumlahBelumDibaca } from "../services/pesanService.js";
+
+const API_ORIGIN = (
+  import.meta.env.VITE_API_URL || "http://localhost:5000/api"
+).replace(/\/api\/?$/, "");
+
+function urlFoto(foto) {
+  if (!foto) return "";
+
+  if (foto.startsWith("data:") || foto.startsWith("http")) {
+    return foto;
+  }
+
+  return `${API_ORIGIN}${foto.startsWith("/") ? "" : "/"}${foto}`;
+}
 
 const kelasMenu = ({ isActive }) =>
   isActive
@@ -18,14 +36,29 @@ function KolomCari({ awal, tujuan }) {
   const cari = (e) => {
     e.preventDefault();
     const k = kata.trim();
-    navigate(k ? `${tujuan}?cari=${encodeURIComponent(k)}` : tujuan);
+
+    navigate(
+      k ? `${tujuan}?cari=${encodeURIComponent(k)}` : tujuan
+    );
   };
 
   return (
-    <form onSubmit={cari} role="search" className="order-last w-full md:order-0 md:w-72">
-      <label htmlFor="cari-barang" className="sr-only">Cari barang</label>
+    <form
+      onSubmit={cari}
+      role="search"
+      className="order-last w-full md:order-0 md:w-72"
+    >
+      <label htmlFor="cari-barang" className="sr-only">
+        Cari barang
+      </label>
+
       <div className="relative">
-        <IkonCari width={14} height={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-500" />
+        <IkonCari
+          width={14}
+          height={14}
+          className="absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-500"
+        />
+
         <input
           id="cari-barang"
           type="text"
@@ -41,30 +74,82 @@ function KolomCari({ awal, tujuan }) {
 
 export default function Navbar() {
   const [params] = useSearchParams();
-  const [user] = useState(getSession);
-  const awal = params.get("cari") ?? "";
+
+  const [user, setUser] = useState(() => getSession());
   const [belumDibaca, setBelumDibaca] = useState(0);
 
-// Saat backend siap, ganti polling ini dengan endpoint jumlah pesan belum dibaca.
-useEffect(() => {
-  if (!user) return;
-  let batal = false;
-  const muat = () =>
-    getJumlahBelumDibaca()
-      .then((n) => { if (!batal) setBelumDibaca(n); })
-      .catch(() => {});
-  muat();
-  const timer = setInterval(muat, 5000);
-  window.addEventListener("storage", muat);
-  return () => {
-    batal = true;
-    clearInterval(timer);
-    window.removeEventListener("storage", muat);
-  };
-}, [user]);
+  const awal = params.get("cari") ?? "";
 
-  // Sudah login: Beranda mengarah ke /beranda. Belum login: ke Beranda publik.
+  // Sinkronisasi profil dari backend
+  useEffect(() => {
+    let aktif = true;
+
+    async function muatProfil() {
+      const sesi = getSession();
+
+      if (!sesi) {
+        if (aktif) setUser(null);
+        return;
+      }
+
+      // Tampilkan sesi lokal terlebih dahulu
+      if (aktif) setUser(sesi);
+
+      try {
+        const profil = await getProfil();
+
+        if (aktif && profil) {
+          setUser({
+            ...sesi,
+            ...profil,
+            name: profil.name || profil.nama || sesi.name,
+            nama: profil.nama || profil.name || sesi.nama,
+            picture: urlFoto(
+              profil.picture || profil.foto_profil || ""
+            ),
+          });
+        }
+      } catch (error) {
+        console.error("Gagal memuat profil Navbar:", error);
+      }
+    }
+
+    muatProfil();
+
+    return () => {
+      aktif = false;
+    };
+  }, []);
+
+  // Mengambil jumlah pesan belum dibaca
+  useEffect(() => {
+    if (!user) return;
+
+    let batal = false;
+
+    const muat = () =>
+      getJumlahBelumDibaca()
+        .then((n) => {
+          if (!batal) setBelumDibaca(n);
+        })
+        .catch(() => {});
+
+    muat();
+
+    const timer = setInterval(muat, 5000);
+
+    window.addEventListener("storage", muat);
+
+    return () => {
+      batal = true;
+      clearInterval(timer);
+      window.removeEventListener("storage", muat);
+    };
+  }, [user]);
+
+  // Beranda mengarah sesuai status login
   const berandaPath = user ? "/beranda" : "/";
+
   const menu = user
     ? [
         { to: "/beranda", label: "Beranda" },
@@ -83,13 +168,26 @@ useEffect(() => {
           Guna<span className="text-lime-600">Lagi</span>
         </Link>
 
-        <KolomCari key={awal} awal={awal} tujuan={berandaPath} />
+        <KolomCari
+          key={awal}
+          awal={awal}
+          tujuan={berandaPath}
+        />
 
-        <nav className="flex items-center gap-6 md:ml-6 md:gap-12 lg:ml-10 lg:gap-16" aria-label="Menu utama">
+        <nav
+          className="flex items-center gap-6 md:ml-6 md:gap-12 lg:ml-10 lg:gap-16"
+          aria-label="Menu utama"
+        >
           {menu.map((m) => (
-            <NavLink key={m.label} to={m.to} end className={kelasMenu}>
+            <NavLink
+              key={m.label}
+              to={m.to}
+              end
+              className={kelasMenu}
+            >
               <span className="relative inline-block">
                 {m.label}
+
                 {m.to === "/pesan" && belumDibaca > 0 && (
                   <span
                     aria-label={`${belumDibaca} pesan belum dibaca`}
@@ -107,17 +205,28 @@ useEffect(() => {
           {user ? (
             <>
               <ActionButton to="/bagikan" size="sm">
-                <IkonPlus width={14} height={14} className="mr-1.5" />
+                <IkonPlus
+                  width={14}
+                  height={14}
+                  className="mr-1.5"
+                />
                 Bagikan Barang
               </ActionButton>
+
               <ProfileMenu user={user} />
             </>
           ) : (
             <>
-              <Link to="/login" className="text-xs font-semibold underline-offset-4 hover:underline">
+              <Link
+                to="/login"
+                className="text-xs font-semibold underline-offset-4 hover:underline"
+              >
                 Log In
               </Link>
-              <ActionButton to="/beranda" perluLogin size="sm">Mulai Sekarang</ActionButton>
+
+              <ActionButton to="/beranda" perluLogin size="sm">
+                Mulai Sekarang
+              </ActionButton>
             </>
           )}
         </div>

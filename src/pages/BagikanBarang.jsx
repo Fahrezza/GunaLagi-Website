@@ -28,7 +28,7 @@ const labelOpsi = (daftar, id) => daftar.find((d) => d.id === id)?.label ?? "";
 export default function BagikanBarang() {
   const [form, setForm] = useState(awal);
   const [errors, setErrors] = useState({});
-  const [langkah, setLangkah] = useState("detail"); // detail | konfirmasi | sukses
+  const [langkah, setLangkah] = useState("detail");
   const [mengirim, setMengirim] = useState(false);
   const [galat, setGalat] = useState("");
   const { foto, pesan, tambah, hapus, kosongkan } = useFotoBarang();
@@ -37,23 +37,18 @@ export default function BagikanBarang() {
     setForm((f) => ({ ...f, [kolom]: nilai }));
     setErrors((e) => ({ ...e, [kolom]: undefined }));
   };
-
   const tambahFoto = (daftarFile) => {
     tambah(daftarFile);
     setErrors((e) => ({ ...e, foto: undefined }));
   };
-
   const keAtas = () => window.scrollTo({ top: 0, behavior: "smooth" });
 
   const lanjut = (e) => {
     e.preventDefault();
     const found = periksa(form, foto.length);
     setErrors(found);
-
-    if (Object.keys(found).length > 0) {
-      requestAnimationFrame(() =>
-        document.querySelector('[role="alert"]')?.scrollIntoView({ behavior: "smooth", block: "center" })
-      );
+    if (Object.keys(found).length) {
+      requestAnimationFrame(() => document.querySelector('[role="alert"]')?.scrollIntoView({ behavior: "smooth", block: "center" }));
       return;
     }
     setLangkah("konfirmasi");
@@ -80,6 +75,7 @@ export default function BagikanBarang() {
         foto: foto.map((f) => f.file),
       });
       kosongkan();
+      setForm(awal);
       setLangkah("sukses");
       keAtas();
     } catch (err) {
@@ -94,62 +90,26 @@ export default function BagikanBarang() {
       <Navbar />
       <main className="mx-auto w-full max-w-2xl px-6 pb-20 pt-10">
         <h1 className="font-display text-3xl font-bold text-neutral-950">Bagikan Barang</h1>
-        <p className="mt-1 text-sm text-neutral-600">
-          Beri kesempatan kedua untuk barang yang tidak lagi kamu butuhkan
-        </p>
+        <p className="mt-1 text-sm text-neutral-600">Beri kesempatan kedua untuk barang yang tidak lagi kamu butuhkan</p>
         <StepIndikator aktif={langkah === "detail" ? 1 : 2} />
-
         {langkah === "detail" && (
           <form onSubmit={lanjut} noValidate className="mt-6 space-y-6">
-            <FotoUploader
-              foto={foto}
-              onTambah={tambahFoto}
-              onHapus={hapus}
-              pesan={pesan}
-              error={errors.foto}
-            />
+            <FotoUploader foto={foto} onTambah={tambahFoto} onHapus={hapus} pesan={pesan} error={errors.foto} />
             <InformasiBarang nilai={form} onUbah={ubah} errors={errors} />
-            <PilihanKartu
-              judul="Kondisi Barang"
-              bantuan="Pilih kondisi barang yang sesuai dengan keadaan barang yang ingin anda berikan."
-              nama="kondisi"
-              opsi={KONDISI}
-              nilai={form.kondisi}
-              onUbah={(v) => ubah("kondisi", v)}
-              error={errors.kondisi}
-            />
-            <PilihanKartu
-              judul="Cara Redistribusi"
-              bantuan="Pilih metode pemberian anda agar barang berpindah tangan ke calon penerima."
-              nama="cara"
-              opsi={CARA}
-              nilai={form.cara}
-              onUbah={(v) => ubah("cara", v)}
-              error={errors.cara}
-            />
-            <button
-              type="submit"
-              className="w-full rounded-lg bg-forest px-4 py-3 text-sm font-semibold text-white transition hover:bg-neutral-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest"
-            >
-              Submit
-            </button>
+            <PilihanKartu judul="Kondisi Barang" bantuan="Pilih kondisi barang yang sesuai dengan keadaan barang yang ingin anda berikan." nama="kondisi" opsi={KONDISI} nilai={form.kondisi} onUbah={(v) => ubah("kondisi", v)} error={errors.kondisi} />
+            <PilihanKartu judul="Cara Redistribusi" bantuan="Pilih metode pemberian anda agar barang berpindah tangan ke calon penerima." nama="cara" opsi={CARA} nilai={form.cara} onUbah={(v) => ubah("cara", v)} error={errors.cara} />
+            <button type="submit" className="w-full rounded-lg bg-forest px-4 py-3 text-sm font-semibold text-white transition hover:bg-neutral-900">Submit</button>
           </form>
         )}
-
         {langkah === "konfirmasi" && (
           <KonfirmasiBarang
-            data={form}
-            foto={foto}
+            data={form} foto={foto}
             labelKategori={kategori.find((k) => k.slug === form.kategori)?.nama ?? ""}
             labelKondisi={labelOpsi(KONDISI, form.kondisi)}
             labelCara={labelOpsi(CARA, form.cara)}
-            onKembali={kembali}
-            onSubmit={kirim}
-            mengirim={mengirim}
-            error={galat}
+            onKembali={kembali} onSubmit={kirim} mengirim={mengirim} error={galat}
           />
         )}
-
         {langkah === "sukses" && <BerhasilBagikan />}
       </main>
     </>

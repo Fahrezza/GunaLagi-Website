@@ -1,3 +1,4 @@
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import Navbar from "../components/Navbar.jsx";
@@ -12,40 +13,86 @@ import BarangSerupa from "../components/detail/BarangSerupa.jsx";
 import LaporModal from "../components/detail/LaporModal.jsx";
 import Toast from "../components/detail/Toast.jsx";
 import { getSession } from "../services/authService.js";
-import { getBarangById, getBarangSerupa } from "../services/detailBarangService.js";
+import {
+  getBarangById,
+  getBarangSerupa,
+} from "../services/detailBarangService.js";
 import { getFavorit, ubahFavorit } from "../services/favoritService.js";
 import { KONDISI, CARA } from "../data/opsiBarang.js";
 import { kategori } from "../data/kategori.js";
 import { salinTeks } from "../utils/salin.js";
 
-const awal = { id: null, barang: null, serupa: [], favorit: false, galat: false };
+const awal = {
+  id: null,
+  barang: null,
+  serupa: [],
+  favorit: false,
+  galat: false,
+};
+
+const API_URL =
+  import.meta.env.VITE_API_URL || "http://localhost:5000/api";
+
+const SERVER_URL = API_URL.replace(/\/api\/?$/, "");
+
+function urlFotoProfil(foto) {
+  if (!foto) return "";
+
+  if (foto.startsWith("http://") || foto.startsWith("https://")) {
+    return foto;
+  }
+
+  return `${SERVER_URL}${foto.startsWith("/") ? "" : "/"}${foto}`;
+}
 
 export default function DetailBarang() {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
+
   const [hasil, setHasil] = useState(awal);
   const [laporBuka, setLaporBuka] = useState(false);
   const [toast, setToast] = useState("");
+
   const timer = useRef(null);
 
-  // Pindah antar barang (misalnya dari Barang Serupa) selalu mulai dari atas.
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [id]);
 
   useEffect(() => {
     let batal = false;
+
     (async () => {
       try {
         const barang = await getBarangById(id);
         const serupa = barang ? await getBarangSerupa(barang) : [];
-        const favorit = barang ? (await getFavorit()).includes(barang.id) : false;
-        if (!batal) setHasil({ id, barang, serupa, favorit, galat: false });
+        const favorit = barang
+          ? (await getFavorit()).includes(barang.id)
+          : false;
+
+        if (!batal) {
+          setHasil({
+            id,
+            barang,
+            serupa,
+            favorit,
+            galat: false,
+          });
+        }
       } catch {
-        if (!batal) setHasil({ id, barang: null, serupa: [], favorit: false, galat: true });
+        if (!batal) {
+          setHasil({
+            id,
+            barang: null,
+            serupa: [],
+            favorit: false,
+            galat: true,
+          });
+        }
       }
     })();
+
     return () => {
       batal = true;
     };
@@ -59,6 +106,7 @@ export default function DetailBarang() {
 
   const { barang, serupa, favorit, galat } = hasil;
   const memuat = hasil.id !== id;
+
   const user = getSession();
   const berandaPath = user ? "/beranda" : "/";
 
@@ -67,7 +115,9 @@ export default function DetailBarang() {
       <>
         <Navbar />
         <main className="mx-auto w-full max-w-6xl px-6 py-24">
-          <p className="text-center text-sm text-neutral-500">Memuat barang...</p>
+          <p className="text-center text-sm text-neutral-500">
+            Memuat barang...
+          </p>
         </main>
       </>
     );
@@ -81,11 +131,13 @@ export default function DetailBarang() {
           <h1 className="font-display text-2xl font-bold text-forest">
             {galat ? "Gagal memuat barang" : "Barang tidak ditemukan"}
           </h1>
+
           <p className="mt-2 text-sm text-neutral-600">
             {galat
               ? "Terjadi kesalahan saat memuat data. Coba muat ulang halaman."
               : "Barang ini mungkin sudah dihapus atau tautannya salah."}
           </p>
+
           <Link
             to={berandaPath}
             className="mt-6 inline-flex rounded-lg bg-lime-brand px-5 py-2.5 text-sm font-semibold hover:bg-lime-brand-dark"
@@ -97,19 +149,51 @@ export default function DetailBarang() {
     );
   }
 
-  const milikSendiri = Boolean(user?.email && barang.pemilikEmail && user.email === barang.pemilikEmail);
-  const caraId = barang.cara ?? (barang.kategori === "Donasi" ? "donasi" : "barter");
-  const labelCara = CARA.find((c) => c.id === caraId)?.label ?? barang.kategori ?? "-";
-  const labelKondisi = KONDISI.find((k) => k.id === barang.kondisi)?.label ?? "-";
-  const labelKategori = kategori.find((k) => k.slug === barang.kategoriBarang)?.nama ?? "-";
+  const milikSendiri = Boolean(
+    user?.email &&
+    barang.pemilikEmail &&
+    user.email === barang.pemilikEmail
+  );
+
+  const caraId =
+    barang.cara ?? (barang.kategori === "Donasi" ? "donasi" : "barter");
+
+  const labelCara =
+    CARA.find((c) => c.id === caraId)?.label ??
+    barang.kategori ??
+    "-";
+
+  const labelKondisi =
+    KONDISI.find((k) => k.id === barang.kondisi)?.label ?? "-";
+
+  const labelKategori =
+    kategori.find((k) => k.slug === barang.kategoriBarang)?.nama ?? "-";
+
   const jumlahTertarik = barang.tertarik + (favorit ? 1 : 0);
 
-  // Aksi yang butuh login: pengunjung dikirim ke Login lalu kembali ke halaman ini.
+  // Mengambil foto profil dari respons API.
+  const fotoPemilik = urlFotoProfil(
+    barang.fotoProfil ||
+    barang.pemilikFoto ||
+    barang.foto_profil
+  );
+
+  // Menggabungkan kota dan provinsi pemilik barang.
+  const lokasiPemilik = [
+    barang.kota,
+    barang.provinsi,
+  ]
+    .filter(Boolean)
+    .join(", ");
+
   const gerbang = (aksi) => {
     if (!getSession()) {
-      navigate("/login", { state: { from: location.pathname } });
+      navigate("/login", {
+        state: { from: location.pathname },
+      });
       return;
     }
+
     aksi();
   };
 
@@ -122,8 +206,15 @@ export default function DetailBarang() {
     gerbang(async () => {
       try {
         const baru = await ubahFavorit(barang.id);
-        setHasil((h) => ({ ...h, favorit: baru }));
-        tampilToast(baru ? "Ditambahkan ke favorit" : "Dihapus dari favorit");
+
+        setHasil((h) => ({
+          ...h,
+          favorit: baru,
+        }));
+
+        tampilToast(
+          baru ? "Ditambahkan ke favorit" : "Dihapus dari favorit"
+        );
       } catch {
         tampilToast("Gagal menyimpan favorit. Coba lagi.");
       }
@@ -134,19 +225,34 @@ export default function DetailBarang() {
   return (
     <>
       <Navbar />
+
       <main className="mx-auto w-full max-w-6xl px-6 pb-20 pt-8">
-        <Breadcrumb berandaPath={berandaPath} nama={barang.nama} />
+        <Breadcrumb
+          berandaPath={berandaPath}
+          nama={barang.nama}
+        />
 
         <div className="mt-5 grid grid-cols-[1.6fr_1fr] items-start gap-6">
-          <GaleriFoto key={barang.id} foto={barang.fotoList} nama={barang.nama} />
+          <GaleriFoto
+            key={barang.id}
+            foto={barang.fotoList}
+            nama={barang.nama}
+          />
+
           <aside className="space-y-3">
             <KartuPemilik
               pemilik={barang.pemilik}
-              foto={barang.pemilikFoto}
-              kota={barang.kota}
+              foto={fotoPemilik}
+              kota={lokasiPemilik}
               bergabung={barang.pemilikBergabung}
             />
-            <KartuAksi barang={barang} donasi={caraId === "donasi"} milikSendiri={milikSendiri} />
+
+            <KartuAksi
+              barang={barang}
+              donasi={caraId === "donasi"}
+              milikSendiri={milikSendiri}
+            />
+
             <AksiIkon
               favorit={favorit}
               onFavorit={ubahFav}
@@ -169,14 +275,20 @@ export default function DetailBarang() {
             kategori={labelKategori}
             cara={labelCara}
             kondisi={labelKondisi}
-            lokasi={barang.kota || "-"}
+            lokasi={lokasiPemilik || "-"}
           />
         </div>
 
         <BarangSerupa items={serupa} />
       </main>
 
-      {laporBuka && <LaporModal barang={barang} onTutup={() => setLaporBuka(false)} />}
+      {laporBuka && (
+        <LaporModal
+          barang={barang}
+          onTutup={() => setLaporBuka(false)}
+        />
+      )}
+
       <Toast pesan={toast} />
     </>
   );

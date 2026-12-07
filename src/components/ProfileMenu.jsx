@@ -1,7 +1,13 @@
+
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { logout } from "../services/authService.js";
-import { IkonUser, IkonTukar, IkonKeluar, IkonPanah } from "./Ikon.jsx";
+import {
+  IkonUser,
+  IkonTukar,
+  IkonKeluar,
+  IkonPanah,
+} from "./Ikon.jsx";
 
 const kelasItem =
   "flex w-full items-center gap-3 px-5 py-2.5 text-left text-sm font-semibold text-forest transition hover:bg-lime-soft";
@@ -15,14 +21,18 @@ export default function ProfileMenu({ user }) {
     if (!buka) return;
 
     const klikLuar = (e) => {
-      if (wadah.current && !wadah.current.contains(e.target)) setBuka(false);
+      if (wadah.current && !wadah.current.contains(e.target)) {
+        setBuka(false);
+      }
     };
+
     const tekanEsc = (e) => {
       if (e.key === "Escape") setBuka(false);
     };
 
     document.addEventListener("mousedown", klikLuar);
     document.addEventListener("keydown", tekanEsc);
+
     return () => {
       document.removeEventListener("mousedown", klikLuar);
       document.removeEventListener("keydown", tekanEsc);
@@ -34,7 +44,9 @@ export default function ProfileMenu({ user }) {
     navigate("/", { replace: true });
   };
 
-  const inisial = (user?.name ?? "?").trim().charAt(0).toUpperCase();
+  const nama = user?.name || user?.nama || "";
+  const foto = user?.picture || user?.foto_profil || "";
+  const inisial = nama.trim().charAt(0).toUpperCase() || "?";
 
   return (
     <div ref={wadah} className="relative">
@@ -51,16 +63,24 @@ export default function ProfileMenu({ user }) {
         }`}
       >
         <span className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full bg-neutral-300 text-sm font-semibold text-neutral-700">
-          {user?.picture ? (
-            <img src={user.picture} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+          {foto ? (
+            <img
+              src={foto}
+              alt=""
+              referrerPolicy="no-referrer"
+              className="h-full w-full object-cover"
+            />
           ) : (
             inisial
           )}
         </span>
+
         <IkonPanah
           width={16}
           height={16}
-          className={`text-forest transition-transform ${buka ? "rotate-180" : ""}`}
+          className={`text-forest transition-transform ${
+            buka ? "rotate-180" : ""
+          }`}
         />
       </button>
 
@@ -71,14 +91,26 @@ export default function ProfileMenu({ user }) {
         >
           <hr className="mb-1 border-neutral-200" />
 
-          <Link to="/akun" role="menuitem" onClick={() => setBuka(false)} className={kelasItem}>
+          <Link
+            to="/akun"
+            role="menuitem"
+            onClick={() => setBuka(false)}
+            className={kelasItem}
+          >
             <IkonUser width={18} height={18} />
             Lihat Akun
           </Link>
-          <Link to="/permintaan" role="menuitem" onClick={() => setBuka(false)} className={kelasItem}>
+
+          <Link
+            to="/permintaan"
+            role="menuitem"
+            onClick={() => setBuka(false)}
+            className={kelasItem}
+          >
             <IkonTukar width={18} height={18} />
             Permintaan Barang
           </Link>
+
           <button
             type="button"
             role="menuitem"

@@ -1,64 +1,120 @@
-import { getProfil } from "./authService";
-import { kecilkanGambar } from "../utils/gambar.js";
-import { getSession } from "./authService.js";
-import { CARA } from "../data/opsiBarang.js";
 
-const KEY = "barang";
+import { getToken } from "./authService.js";
 
-// Dibaca Beranda. Berisi barang yang dibagikan lewat halaman Bagikan Barang.
-export function getBarang() {
-  try {
-    const data = JSON.parse(localStorage.getItem(KEY));
-    return Array.isArray(data) ? data : [];
-  } catch {
-    return [];
+const API_URL =
+  import.meta.env.VITE_API_URL || "http://localhost:5000/api";
+
+const SERVER_URL = API_URL.replace(/\/api\/?$/, "");
+
+async function request(endpoint, options = {}) {
+  const response = await fetch(`${API_URL}${endpoint}`, options);
+
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(data.message || "Terjadi kesalahan pada server");
   }
+
+  return data;
 }
 
-// Dipakai halaman Bagikan Barang.
-// data: { nama, kategoriBarang, deskripsi, catatan, kondisi, cara, foto: File[] }
-// Halaman hanya mengirim data mentah. Penyimpanan dan pemilik ditentukan di sini,
-// jadi saat database siap, hanya fungsi ini yang diganti.
-export async function tambahBarang(data) {
-  const user = getSession();
+function normalisasiURLFoto(foto) {
+  if (!foto) return "";
 
-  let foto;
-  try {
-    foto = await Promise.all(data.foto.map((f) => kecilkanGambar(f)));
-  } catch {
-    throw new Error("Foto tidak dapat diproses. Coba gunakan foto JPG atau PNG lain.");
+  if (foto.startsWith("http://") || foto.startsWith("https://")) {
+    return foto;
   }
 
-  const cara = CARA.find((c) => c.id === data.cara);
-  const baru = {
-    id: crypto.randomUUID(),
-    pemilik: user?.name ?? "Pengguna",
-    pemilikEmail: user?.email ?? "",
-    kota: user?.kota ?? "",
-    nama: data.nama,
-    // "kategori" dipakai BarangCard untuk label Donasi atau Barter / Tukar.
-    kategori: cara?.label ?? "",
-    kategoriBarang: data.kategoriBarang,
-    kondisi: data.kondisi,
-    cara: data.cara,
-    deskripsi: data.deskripsi,
-    catatan: data.catatan,
-    foto: foto[0] ?? "",
-    fotoList: foto,
-    dibuat: new Date().toISOString(),
+  return `${SERVER_URL}${foto.startsWith("/") ? "" : "/"}${foto}`;
+}
+
+function normalisasiBarang(item) {
+  const fotoList = (item.fotoList || []).map(normalisasiURLFoto);
+
+  const caraLabel =
+    item.cara === "donasi" ? "Donasi" : "Barter / Tukar";
+
+  return {
+    ...item,
+    id: String(item.id),
+
+    kategori: caraLabel,
+
+    fotoList,
+    foto: fotoList[0] || "",
+
+    // Data pemilik barang
+    pemilik: item.pemilik || "",
+    fotoProfil: normalisasiURLFoto(
+      item.fotoProfil || item.foto_profil
+    ),
+
+    kota: item.kota || "",
+    provinsi: item.provinsi || "",
+
+    tertarik: Number(item.tertarik || 0),
   };
+}
 
-  try {
-    localStorage.setItem(KEY, JSON.stringify([baru, ...getBarang()]));
-  } catch {
-    throw new Error("Penyimpanan browser penuh. Kurangi jumlah foto atau hapus barang lama.");
+export async function getBarang() {
+  const data = await request("/barang");
+
+  return (data.barang || []).map(normalisasiBarang);
+}
+
+export async function getBarangByIdAPI(id) {
+  const data = await request(`/barang/${encodeURIComponent(id)}`);
+
+  return normalisasiBarang(data.barang);
+}
+
+export async function getBarangSayaAPI() {
+  const token = getToken();
+
+  if (!token) {
+    throw new Error("Silakan login terlebih dahulu");
   }
-  return baru;
+
+  const data = await request("/barang/saya", {
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+
+  return (data.barang || []).map(normalisasiBarang);
 }
-export function getBarangSaya() {
-  const p = getProfil();
-  if (!p) return [];
-  return getBarang()
-    .filter((b) => b.pemilikEmail === p.email)
-    .map((b) => ({ ...b, pemilik: p.name, kota: p.kota || b.kota }));
+
+export async function tambahBarang(data) {
+  const token = getToken();
+
+  if (!token || token === "mock-token") {
+    throw new Error(
+      "Fitur membagikan barang memerlukan akun backend. Login menggunakan akun yang tersimpan di MySQL."
+    );
+  }
+
+  const formData = new FormData();
+
+  formData.append("nama", data.nama);
+  formData.append("kategori", data.kategoriBarang);
+  formData.append("deskripsi", data.deskripsi || "");
+  formData.append("catatan", data.catatan || "");
+  formData.append("kondisi", data.kondisi);
+  formData.append("cara", data.cara);
+
+  data.foto.forEach((file) => {
+    formData.append("foto", file);
+  });
+
+  const result = await request("/barang", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+    body: formData,
+  });
+
+  return result;
 }
+
+export const getBarangSaya = getBarangSayaAPI;
