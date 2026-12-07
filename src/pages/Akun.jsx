@@ -19,7 +19,11 @@ const API_ORIGIN = (
 function urlFoto(foto) {
   if (!foto) return "";
 
-  if (foto.startsWith("data:") || foto.startsWith("http")) {
+  if (
+    foto.startsWith("data:") ||
+    foto.startsWith("http://") ||
+    foto.startsWith("https://")
+  ) {
     return foto;
   }
 
@@ -46,8 +50,10 @@ export default function Akun() {
   const [loadingProfil, setLoadingProfil] = useState(true);
   const [errorProfil, setErrorProfil] = useState("");
 
-  // Riwayat masih menggunakan penyimpanan lokal
-  const [riwayat] = useState(() => getRiwayat());
+  // State riwayat aktivitas dari backend MySQL
+  const [riwayat, setRiwayat] = useState([]);
+  const [loadingRiwayat, setLoadingRiwayat] = useState(true);
+  const [errorRiwayat, setErrorRiwayat] = useState("");
 
   // State barang dari backend
   const [barang, setBarang] = useState([]);
@@ -110,7 +116,7 @@ export default function Akun() {
         }
       } catch (error) {
         if (aktif) {
-          setErrorBarang(error.message);
+          setErrorBarang(error.message || "Gagal mengambil data barang.");
         }
       } finally {
         if (aktif) {
@@ -126,6 +132,41 @@ export default function Akun() {
     };
   }, []);
 
+  // Mengambil riwayat aktivitas dari backend MySQL
+  useEffect(() => {
+    let aktif = true;
+
+    async function ambilRiwayat() {
+      try {
+        setLoadingRiwayat(true);
+        setErrorRiwayat("");
+
+        const hasil = await getRiwayat();
+
+        if (aktif) {
+          setRiwayat(Array.isArray(hasil) ? hasil : []);
+        }
+      } catch (error) {
+        if (aktif) {
+          setErrorRiwayat(
+            error.message || "Gagal mengambil riwayat aktivitas."
+          );
+        }
+      } finally {
+        if (aktif) {
+          setLoadingRiwayat(false);
+        }
+      }
+    }
+
+    ambilRiwayat();
+
+    return () => {
+      aktif = false;
+    };
+  }, []);
+
+  // Tampilan loading profil
   if (loadingProfil) {
     return (
       <>
@@ -139,6 +180,7 @@ export default function Akun() {
     );
   }
 
+  // Tampilan jika profil gagal dimuat
   if (errorProfil || !profil) {
     return (
       <>
@@ -152,6 +194,7 @@ export default function Akun() {
     );
   }
 
+  // Menghitung jumlah barang yang diterima
   const terima = riwayat.filter(
     (r) => r.arah === "terkirim"
   ).length;
@@ -167,6 +210,7 @@ export default function Akun() {
             className="fixed right-6 top-6 z-50 flex items-center gap-3 rounded-lg bg-green-800 px-4 py-3 text-sm text-white shadow-lg"
           >
             {pesan}
+
             <button
               type="button"
               onClick={() => setPesan("")}
@@ -267,7 +311,17 @@ export default function Akun() {
               Riwayat Aktivitas
             </h2>
 
-            {riwayat.length === 0 ? (
+            {loadingRiwayat ? (
+              <Kosong
+                judul="Memuat riwayat..."
+                isi="Sedang mengambil data aktivitas."
+              />
+            ) : errorRiwayat ? (
+              <Kosong
+                judul="Gagal memuat riwayat"
+                isi={errorRiwayat}
+              />
+            ) : riwayat.length === 0 ? (
               <Kosong
                 judul="Belum ada riwayat aktivitas"
                 isi="Barang yang kamu berikan atau terima akan tercatat di sini."
