@@ -12,40 +12,22 @@ export default function Beranda() {
   const [params] = useSearchParams();
   const kataKunci = (params.get("cari") ?? "").trim();
   const rekomendasiRef = useRef(null);
-  // Barang asli dipakai kalau ada. Kartu contoh hanya tampil saat belum ada barang sama sekali.
-  const [semuaBarang] = useState(() => {
-  const asli = getBarang();
-  return asli.length > 0 ? asli : contohBarang;
-  });
+  const [semuaBarang, setSemuaBarang] = useState(contohBarang);
+
+  useEffect(() => {
+    let aktif = true;
+    getBarang().then((data) => { if (aktif && data.length) setSemuaBarang(data); }).catch(() => {});
+    return () => { aktif = false; };
+  }, []);
 
   const hasil = kataKunci
-    ? semuaBarang.filter((b) =>
-        [b.nama, b.kategori, b.kota, b.pemilik, b.deskripsi]
-          .join(" ")
-          .toLowerCase()
-          .includes(kataKunci.toLowerCase())
-      )
+    ? semuaBarang.filter((b) => [b.nama, b.kategori, b.kota, b.pemilik, b.deskripsi].join(" ").toLowerCase().includes(kataKunci.toLowerCase()))
     : semuaBarang;
+  const keRekomendasi = () => rekomendasiRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
 
-  // Tombol "Lihat Barang": scroll halus ke bagian rekomendasi.
-  // Ganti block: "start" menjadi "end" untuk berhenti di bagian paling bawah rekomendasi.
-  const keRekomendasi = () =>
-    rekomendasiRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-
-  // Setelah mencari, otomatis turun ke hasil.
   useEffect(() => {
     if (kataKunci) rekomendasiRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [kataKunci]);
 
-  return (
-    <>
-      <Navbar />
-      <main>
-        <HeroSection onLihatBarang={keRekomendasi} />
-        <LangkahSection />
-        <RekomendasiSection items={hasil} kataKunci={kataKunci} sectionRef={rekomendasiRef} />
-      </main>
-      <FooterCta />
-    </>
-  );
+  return <><Navbar /><main><HeroSection onLihatBarang={keRekomendasi} /><LangkahSection /><RekomendasiSection items={hasil} kataKunci={kataKunci} sectionRef={rekomendasiRef} /></main><FooterCta /></>;
 }
