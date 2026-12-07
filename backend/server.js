@@ -7,6 +7,7 @@ const db = require("./config/database");
 const authRoutes = require("./routes/authRoutes");
 const barangRoutes = require("./routes/barangRoutes");
 const profilRoutes = require("./routes/profilRoutes");
+const permintaanRoutes = require("./routes/permintaanRoutes");
 
 const app = express();
 
@@ -23,6 +24,7 @@ app.get("/", (_req, res) => {
 app.use("/api/auth", authRoutes);
 app.use("/api/barang", barangRoutes);
 app.use("/api/profil", profilRoutes);
+app.use("/api/permintaan", permintaanRoutes);
 
 app.use((err, _req, res, _next) => {
   console.error("API error:", err.message);
