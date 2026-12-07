@@ -24,7 +24,14 @@ exports.tambahPermintaan = async (req, res) => {
   let connection;
 
   try {
-    const { barangId, jenis, pesan, tawaran } = req.body;
+    const {
+      barangId,
+      jenis,
+      pesan,
+      tawaran,
+      caraPengambilan,
+    } = req.body;
+
     const pengajuId = req.user.id;
 
     if (!barangId || !["barter", "donasi"].includes(jenis)) {
@@ -33,19 +40,25 @@ exports.tambahPermintaan = async (req, res) => {
       });
     }
 
+    // Validasi cara pengambilan
+    if (!["ambil_sendiri", "diantar"].includes(caraPengambilan)) {
+      return res.status(400).json({
+        message: "Cara pengambilan tidak valid",
+      });
+    }
+
     if (jenis === "barter") {
-      if (
-        !tawaran ||
-        !tawaran.nama ||
-        !tawaran.kondisi
-      ) {
+      if (!tawaran || !tawaran.nama || !tawaran.kondisi) {
         return res.status(400).json({
           message: "Data barang tawaran barter belum lengkap",
         });
       }
     }
 
-    if (jenis === "donasi" && (!pesan || pesan.trim().length < 10)) {
+    if (
+      jenis === "donasi" &&
+      (!pesan || pesan.trim().length < 10)
+    ) {
       return res.status(400).json({
         message: "Alasan permintaan donasi minimal 10 karakter",
       });
@@ -98,13 +111,15 @@ exports.tambahPermintaan = async (req, res) => {
       });
     }
 
-    // Cegah permintaan ganda yang masih menunggu
+    // ==================================================
+    // CEGAH PERMINTAAN ULANG UNTUK BARANG YANG SAMA
+    // ==================================================
+
     const [permintaanSebelumnya] = await connection.execute(
-      `SELECT id
+      `SELECT id, status
        FROM permintaan
        WHERE barang_id = ?
          AND pengaju_id = ?
-         AND status = 'menunggu'
        LIMIT 1`,
       [barangId, pengajuId]
     );
@@ -112,18 +127,42 @@ exports.tambahPermintaan = async (req, res) => {
     if (permintaanSebelumnya.length > 0) {
       await connection.rollback();
 
+      const statusSebelumnya = permintaanSebelumnya[0].status;
+
+      let pesanError;
+
+      if (statusSebelumnya === "menunggu") {
+        pesanError =
+          "Kamu masih memiliki permintaan yang menunggu untuk barang ini.";
+      } else if (statusSebelumnya === "diterima") {
+        pesanError =
+          "Kamu sudah pernah mendapatkan persetujuan untuk barang ini.";
+      } else {
+        pesanError =
+          "Kamu sudah pernah mengajukan permintaan untuk barang ini dan permintaan tersebut ditolak.";
+      }
+
       return res.status(400).json({
-        message: "Kamu sudah mengajukan permintaan untuk barang ini",
+        message: pesanError,
       });
     }
 
     const tawaranJSON =
       jenis === "barter" ? JSON.stringify(tawaran) : null;
 
-    await connection.execute(
+    // Simpan permintaan beserta cara pengambilan
+    const [hasilPermintaan] = await connection.execute(
       `INSERT INTO permintaan
-        (barang_id, pemilik_id, pengaju_id, jenis, pesan, tawaran)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+        (
+          barang_id,
+          pemilik_id,
+          pengaju_id,
+          jenis,
+          pesan,
+          tawaran,
+          cara_pengambilan
+        )
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
       [
         barangId,
         barang.user_id,
@@ -131,13 +170,33 @@ exports.tambahPermintaan = async (req, res) => {
         jenis,
         pesan || "",
         tawaranJSON,
+        caraPengambilan,
       ]
     );
+
+    // Ambil ID permintaan yang baru dibuat
+    const permintaanId = hasilPermintaan.insertId;
+
+    // Buat percakapan otomatis
+    const [hasilPercakapan] = await connection.execute(
+      `INSERT INTO percakapan
+        (permintaan_id, pemilik_id, pengaju_id)
+       VALUES (?, ?, ?)`,
+      [
+        permintaanId,
+        barang.user_id,
+        pengajuId,
+      ]
+    );
+
+    const percakapanId = hasilPercakapan.insertId;
 
     await connection.commit();
 
     return res.status(201).json({
       message: "Permintaan berhasil dikirim",
+      permintaanId,
+      percakapanId,
     });
 
   } catch (error) {
@@ -172,6 +231,7 @@ exports.getPermintaan = async (req, res) => {
           p.jenis,
           p.pesan,
           p.tawaran,
+          p.cara_pengambilan,
           p.status,
           p.created_at AS dibuat,
           p.updated_at AS diprosesPada,
@@ -245,6 +305,8 @@ exports.getPermintaan = async (req, res) => {
 
       pesan: row.pesan || "",
       tawaran: parseTawaran(row.tawaran),
+
+      caraPengambilan: row.cara_pengambilan,
     }));
 
     return res.json({
@@ -419,6 +481,7 @@ exports.getRiwayat = async (req, res) => {
           p.barang_id,
           p.pemilik_id,
           p.pengaju_id,
+          p.cara_pengambilan,
           p.created_at AS dibuat,
           p.updated_at AS diprosesPada,
 
@@ -467,6 +530,8 @@ exports.getRiwayat = async (req, res) => {
       fotoLawan: row.fotoLawan || "",
       dibuat: row.dibuat,
       diprosesPada: row.diprosesPada,
+
+      caraPengambilan: row.cara_pengambilan,
     }));
 
     return res.json({

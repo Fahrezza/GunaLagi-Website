@@ -90,6 +90,7 @@ export async function kirimRequestBarter({ barang, tawaran }) {
         kondisi: tawaran.kondisi,
         deskripsi: "-",
       },
+      caraPengambilan: tawaran.caraPengambilan,
     }),
   });
 }
@@ -97,8 +98,6 @@ export async function kirimRequestBarter({ barang, tawaran }) {
 // Mengirim permintaan donasi
 export async function kirimPermintaanDonasi({ barang, permintaan }) {
   const tambahan = [
-    permintaan.pengambilan &&
-      `Pengambilan: ${permintaan.pengambilan}`,
     permintaan.catatan &&
       `Catatan: ${permintaan.catatan}`,
   ].filter(Boolean);
@@ -115,6 +114,7 @@ export async function kirimPermintaanDonasi({ barang, permintaan }) {
       jenis: "donasi",
       pesan,
       tawaran: null,
+      caraPengambilan: permintaan.caraPengambilan,
     }),
   });
 }

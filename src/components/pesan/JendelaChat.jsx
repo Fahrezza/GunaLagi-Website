@@ -6,12 +6,12 @@ import { jam, kunciHari, labelHari } from "../../utils/waktuPesan.js";
 const SARAN = {
   donasi: [
     "Halo, apakah barang ini masih tersedia?",
-    "Boleh minta foto tambahan?",
+    "Boleh minta Kontak yang bisa dihubungi?",
     "Kapan bisa diambil?",
   ],
   barter: [
     "Halo, apakah barang ini masih tersedia?",
-    "Boleh minta foto tambahan?",
+    "Boleh minta kontak yang bisa dihubungi?",
     "Saya tertarik menukar dengan barang saya, bisa?",
   ],
 };
