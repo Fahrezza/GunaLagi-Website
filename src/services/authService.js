@@ -142,6 +142,33 @@ export async function login(identifier, password) {
   }
 }
 
+// ===== Google Login =====
+
+export async function googleLogin(credential) {
+  try {
+    if (USE_MOCK_AUTH) {
+      throw new Error(
+        "Google Login tidak tersedia dalam mode mock"
+      );
+    }
+
+    const data = await request("/auth/google", {
+      method: "POST",
+      body: JSON.stringify({ credential }),
+    });
+
+    return {
+      ok: true,
+      user: saveSession(data.user, data.token),
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error.message,
+    };
+  }
+}
+
 // ===== Sesi =====
 
 export function getSession() {
@@ -205,7 +232,6 @@ export async function getProfil() {
 
   const user = data.user;
 
-  // Sinkronisasi sesi dasar
   saveSession(user, token);
 
   return {
@@ -217,7 +243,7 @@ export async function getProfil() {
   };
 }
 
-// Memperbarui profil ke database MySQL
+// Memperbarui profil ke backend MySQL
 export async function perbaruiProfil(patch) {
   const token = getToken();
 
@@ -263,7 +289,6 @@ export async function perbaruiProfil(patch) {
 
   const user = data.user;
 
-  // Perbarui sesi dasar setelah data berhasil disimpan
   saveSession(user, token);
 
   return {
@@ -274,7 +299,6 @@ export async function perbaruiProfil(patch) {
     provinsi: user.provinsi || "",
   };
 }
-
 
 export async function uploadFotoProfil(file) {
   const token = getToken();

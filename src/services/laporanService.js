@@ -1,39 +1,43 @@
-import { getSession } from "./authService.js";
 
-const KEY = "laporan";
+import { getToken } from "./authService.js";
 
-function baca() {
-  try {
-    const data = JSON.parse(localStorage.getItem(KEY));
-    return Array.isArray(data) ? data : [];
-  } catch {
-    return [];
-  }
-}
+const API_URL =
+  import.meta.env.VITE_API_URL || "http://localhost:5000/api";
 
-// data: { barangId, alasan, keterangan }
-export async function kirimLaporan({ barangId, alasan, keterangan }) {
-  const pelapor = getSession()?.email ?? "";
-  const semua = baca();
+// Mengirim laporan barang ke backend
+export async function kirimLaporan({
+  barangId,
+  alasan,
+  keterangan,
+}) {
+  const token = getToken();
 
-  if (pelapor && semua.some((l) => l.barangId === barangId && l.pelapor === pelapor)) {
-    throw new Error("Kamu sudah melaporkan barang ini. Laporanmu sedang kami periksa.");
+  if (!token || token === "mock-token") {
+    throw new Error(
+      "Sesi login tidak valid. Silakan login kembali."
+    );
   }
 
-  const baru = {
-    id: crypto.randomUUID(),
-    barangId,
-    alasan,
-    keterangan,
-    pelapor,
-    status: "baru",
-    dibuat: new Date().toISOString(),
-  };
+  const response = await fetch(`${API_URL}/laporan`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      barangId,
+      alasan,
+      keterangan: keterangan?.trim() || "",
+    }),
+  });
 
-  try {
-    localStorage.setItem(KEY, JSON.stringify([baru, ...semua]));
-  } catch {
-    throw new Error("Gagal menyimpan laporan. Coba lagi.");
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(
+      data.message || "Gagal mengirim laporan."
+    );
   }
-  return baru;
+
+  return data.laporan;
 }

@@ -1,9 +1,13 @@
-﻿import { useCallback, useEffect, useState } from "react";
+﻿
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+
 import Navbar from "../components/Navbar.jsx";
 import DaftarPercakapan from "../components/pesan/DaftarPercakapan.jsx";
 import JendelaChat from "../components/pesan/JendelaChat.jsx";
-import { getProfil } from "../services/authService.js";
+
+import { getSession } from "../services/authService.js";
+
 import {
   bukaPercakapanBarang,
   getPercakapan,
@@ -12,93 +16,331 @@ import {
   tandaiDibaca,
 } from "../services/pesanService.js";
 
+import {
+  connectSocket,
+  gabungPercakapan,
+  keluarPercakapan,
+  onPesanBaru,
+  disconnectSocket,
+  getSocket,
+} from "../services/socketService.js";
+
 export default function Pesan() {
   const [params, setParams] = useSearchParams();
-  const barangParam = params.get("barang"); // dari tombol "Hubungi Pemilik"
-  const cParam = params.get("c"); // percakapan yang sedang dibuka
+
+  const barangParam = params.get("barang");
+  const cParam = params.get("c");
   const dengan = params.get("dengan");
   const namaParam = params.get("nama");
   const kotaParam = params.get("kota");
 
-  const [saya] = useState(() => getProfil()?.email ?? "");
+  // Identitas pengguna.
+  const [sesi] = useState(() => getSession());
+  const [saya] = useState(() => sesi?.email ?? "");
+
   const [daftar, setDaftar] = useState([]);
   const [aktif, setAktif] = useState(null);
   const [cari, setCari] = useState("");
   const [memuat, setMemuat] = useState(true);
   const [info, setInfo] = useState("");
 
+  const percakapanRef = useRef(null);
+  const memuatRef = useRef(false);
+
+  // ======================================================
+  // 1. MEMUAT DAFTAR PERCAKAPAN
+  // ======================================================
+
   const segarkan = useCallback(async () => {
-    const d = await getPercakapan();
-    setDaftar(d);
-    setAktif(cParam ? await getPercakapanById(cParam) : null);
-    setMemuat(false);
+    if (memuatRef.current) return;
+
+    memuatRef.current = true;
+
+    try {
+      const daftarBaru = await getPercakapan();
+
+      setDaftar(daftarBaru);
+
+      if (cParam) {
+        const percakapanBaru = await getPercakapanById(cParam);
+        setAktif(percakapanBaru);
+      } else {
+        setAktif(null);
+      }
+
+      setInfo("");
+    } finally {
+      memuatRef.current = false;
+      setMemuat(false);
+    }
   }, [cParam]);
 
-  // Masuk lewat "Hubungi Pemilik": buka atau siapkan percakapan untuk barang itu.
+  // ======================================================
+  // 2. MEMBUKA PERCAKAPAN DARI HALAMAN BARANG
+  // ======================================================
+
   useEffect(() => {
     if (!barangParam) return;
+
     let batal = false;
-    bukaPercakapanBarang(
-      barangParam,
-      dengan ? { email: dengan, nama: namaParam || "Pengguna", kota: kotaParam || "", foto: "" } : null
-    )
-      .then((r) => {
+
+    bukaPercakapanBarang(barangParam)
+      .then((hasil) => {
         if (batal) return;
-        if (!r) setInfo("Barang tidak ditemukan.");
-        else if (r.sendiri) setInfo("Ini barang milikmu, jadi tidak ada pemilik lain yang bisa dihubungi.");
-        setParams(r && !r.sendiri ? { c: r.id } : {}, { replace: true });
+
+        if (!hasil) {
+          setInfo("Barang tidak ditemukan.");
+          return;
+        }
+
+        if (hasil.belumAda) {
+          setInfo(
+            hasil.pesan ||
+              "Kirim permintaan barter atau donasi terlebih dahulu."
+          );
+          return;
+        }
+
+        if (hasil.sendiri) {
+          setInfo("Ini barang milikmu.");
+          return;
+        }
+
+        if (hasil.id) {
+          setParams({ c: hasil.id }, { replace: true });
+        }
       })
-      .catch(() => {
-        if (!batal) setInfo("Gagal membuka percakapan. Coba lagi.");
+      .catch((error) => {
+        console.error("Gagal membuka percakapan:", error);
+
+        if (!batal) {
+          setInfo("Gagal membuka percakapan. Coba lagi.");
+        }
       });
+
     return () => {
       batal = true;
     };
   }, [barangParam, setParams]);
 
-  // Muat data, dengarkan tab lain, dan cek berkala.
-  // Saat backend siap, ganti bagian ini dengan polling ke server atau WebSocket.
-  useEffect(() => {
-    segarkan().catch(() => {
-      setInfo("Gagal memuat pesan. Coba muat ulang halaman.");
-      setMemuat(false);
-    });
-    const saatStorage = (e) => {
-      if (e.key === null || e.key === "pesan") segarkan();
-    };
-    window.addEventListener("storage", saatStorage);
-    const timer = setInterval(segarkan, 5000);
-    return () => {
-      window.removeEventListener("storage", saatStorage);
-      clearInterval(timer);
-    };
-  }, [segarkan]);
+  // ======================================================
+  // 3. MEMUAT DATA AWAL
+  // ======================================================
 
-  // Percakapan yang dibuka dianggap sudah dibaca.
   useEffect(() => {
-    if (aktif && aktif.belumDibaca > 0) {
-      tandaiDibaca(aktif.id).then(segarkan);
+    let batal = false;
+
+    const muatData = async () => {
+      setMemuat(true);
+
+      try {
+        const daftarBaru = await getPercakapan();
+
+        if (batal) return;
+
+        setDaftar(daftarBaru);
+
+        if (cParam) {
+          const percakapanBaru = await getPercakapanById(cParam);
+
+          if (batal) return;
+
+          setAktif(percakapanBaru);
+        } else {
+          setAktif(null);
+        }
+
+        setInfo("");
+      } catch (error) {
+        console.error("Gagal memuat percakapan:", error);
+
+        if (!batal) {
+          setInfo("Gagal memuat pesan. Coba muat ulang halaman.");
+        }
+      } finally {
+        if (!batal) {
+          setMemuat(false);
+        }
+      }
+    };
+
+    muatData();
+
+    return () => {
+      batal = true;
+    };
+  }, [cParam]);
+
+  // ======================================================
+  // 4. KONEKSI SOCKET.IO
+  // ======================================================
+
+  useEffect(() => {
+    if (!sesi) return;
+
+    let batal = false;
+    let hapusListenerPesan = null;
+    let socket = null;
+
+    const mulaiSocket = () => {
+      try {
+        socket = connectSocket();
+
+        socket.on("connect", () => {
+          console.log("Socket.IO terhubung:", socket.id);
+
+          const id = percakapanRef.current;
+
+          if (id) {
+            gabungPercakapan(id).catch((error) => {
+              console.error("Gagal bergabung ke room:", error.message);
+            });
+          }
+        });
+
+        socket.on("connect_error", (error) => {
+          console.error("Socket.IO:", error.message);
+        });
+
+        hapusListenerPesan = onPesanBaru((pesanBaru) => {
+          console.log("Pesan baru diterima:", pesanBaru);
+
+          // Segarkan daftar dan isi percakapan aktif.
+          segarkan().catch((error) => {
+            console.error("Gagal memperbarui pesan:", error);
+          });
+        });
+      } catch (error) {
+        console.error("Gagal memulai Socket.IO:", error);
+      }
+    };
+
+    mulaiSocket();
+
+    return () => {
+      batal = true;
+
+      if (hapusListenerPesan) {
+        hapusListenerPesan();
+      }
+
+      const socketAktif = getSocket();
+
+      if (socketAktif) {
+        const id = percakapanRef.current;
+
+        if (id) {
+          keluarPercakapan(id);
+        }
+
+        socketAktif.off("connect");
+        socketAktif.off("connect_error");
+      }
+
+      disconnectSocket();
+    };
+  }, [sesi, segarkan]);
+
+  // ======================================================
+  // 5. BERGABUNG KE ROOM PERCAKAPAN
+  // ======================================================
+
+  useEffect(() => {
+    const idSebelumnya = percakapanRef.current;
+    const idSekarang = aktif?.id ?? null;
+
+    if (idSebelumnya && String(idSebelumnya) !== String(idSekarang)) {
+      keluarPercakapan(idSebelumnya);
     }
-  }, [aktif, segarkan]);
+
+    percakapanRef.current = idSekarang;
+
+    if (idSekarang) {
+      const socket = getSocket();
+
+      if (socket?.connected) {
+        gabungPercakapan(idSekarang).catch((error) => {
+          console.error("Gagal bergabung ke percakapan:", error.message);
+        });
+      }
+    }
+  }, [aktif?.id]);
+
+  // ======================================================
+  // 6. MENANDAI PESAN SUDAH DIBACA
+  // ======================================================
+
+  useEffect(() => {
+    if (!aktif?.id || !aktif.belumDibaca) return;
+
+    let batal = false;
+
+    const tandai = async () => {
+      try {
+        await tandaiDibaca(aktif.id);
+
+        if (!batal) {
+          await segarkan();
+        }
+      } catch (error) {
+        console.error("Gagal menandai pesan dibaca:", error);
+      }
+    };
+
+    tandai();
+
+    return () => {
+      batal = true;
+    };
+  }, [aktif?.id, aktif?.belumDibaca, segarkan]);
+
+  // ======================================================
+  // 7. MENGIRIM PESAN
+  // ======================================================
 
   const kirim = async (teks) => {
-    await kirimPesan(aktif.id, teks);
-    await segarkan();
+    if (!aktif?.id) return;
+
+    try {
+      await kirimPesan(aktif.id, teks);
+      await segarkan();
+    } catch (error) {
+      console.error("Gagal mengirim pesan:", error);
+      throw error;
+    }
   };
 
-  const pilih = (id) => setParams({ c: id });
+  // ======================================================
+  // 8. MEMILIH PERCAKAPAN
+  // ======================================================
 
-  // Percakapan baru yang masih kosong belum ada di daftar, tapi harus tampil terpilih.
-  const daftarTampil = aktif && !daftar.some((c) => c.id === aktif.id) ? [aktif, ...daftar] : daftar;
+  const pilih = (id) => {
+    setParams({ c: id });
+  };
+
+  const daftarTampil =
+    aktif && !daftar.some((c) => String(c.id) === String(aktif.id))
+      ? [aktif, ...daftar]
+      : daftar;
+
+  // ======================================================
+  // 9. TAMPILAN
+  // ======================================================
 
   return (
     <>
       <Navbar />
+
       <main className="mx-auto w-full max-w-360 px-5 pb-10 pt-8 sm:px-8 lg:px-12 xl:px-16">
-        <h1 className="font-display text-3xl font-bold text-neutral-950">Pesan</h1>
+        <h1 className="font-display text-3xl font-bold text-neutral-950">
+          Pesan
+        </h1>
 
         {info && (
-          <p role="status" className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          <p
+            role="status"
+            className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800"
+          >
             {info}
           </p>
         )}
@@ -114,20 +356,31 @@ export default function Pesan() {
           />
 
           {memuat ? (
-            <div className="grid place-items-center text-sm text-neutral-500">Memuat pesan...</div>
+            <div className="grid place-items-center text-sm text-neutral-500">
+              Memuat pesan...
+            </div>
           ) : aktif ? (
-            <JendelaChat key={aktif.id} percakapan={aktif} saya={saya} onKirim={kirim} />
+            <JendelaChat
+              key={aktif.id}
+              percakapan={aktif}
+              saya={saya}
+              onKirim={kirim}
+            />
           ) : (
             <div className="grid place-items-center px-6 text-center">
               <div>
                 <p className="font-semibold text-forest">
-                  {daftar.length === 0 ? "Belum ada percakapan" : "Pilih percakapan"}
+                  {daftar.length === 0
+                    ? "Belum ada percakapan"
+                    : "Pilih percakapan"}
                 </p>
+
                 <p className="mt-1 text-sm text-neutral-500">
                   {daftar.length === 0
                     ? "Buka halaman barang lalu tekan Hubungi Pemilik untuk memulai."
                     : "Pilih salah satu percakapan di sebelah kiri."}
                 </p>
+
                 {daftar.length === 0 && (
                   <Link
                     to="/jelajahi"

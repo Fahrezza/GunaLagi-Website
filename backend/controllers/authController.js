@@ -2,6 +2,12 @@
 const db = require("../config/database");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
+const crypto = require("crypto");
+const { OAuth2Client } = require("google-auth-library");
+
+const googleClient = new OAuth2Client(
+  process.env.GOOGLE_CLIENT_ID
+);
 
 const createToken = (user) => {
   return jwt.sign(
@@ -14,6 +20,22 @@ const createToken = (user) => {
     { expiresIn: "1d" }
   );
 };
+
+// Membuat username unik untuk pengguna Google
+function buatUsername(email) {
+  const bagianEmail = email.split("@")[0];
+
+  const dasar =
+    bagianEmail
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]/g, "")
+      .replace(/^[._-]+|[._-]+$/g, "")
+      .slice(0, 21) || "pengguna";
+
+  const suffix = crypto.randomBytes(4).toString("hex");
+
+  return `${dasar}.${suffix}`;
+}
 
 // REGISTER
 const register = async (req, res) => {
@@ -56,7 +78,8 @@ const register = async (req, res) => {
 
     if (!usernameValid.test(usernameBersih)) {
       return res.status(400).json({
-        message: "Username harus 3-30 karakter dan hanya berisi huruf, angka, titik, _ atau -",
+        message:
+          "Username harus 3-30 karakter dan hanya berisi huruf, angka, titik, _ atau -",
       });
     }
 
@@ -69,7 +92,6 @@ const register = async (req, res) => {
       });
     }
 
-    // Cek email dan username
     const [existing] = await db.execute(
       `SELECT id, email, username
        FROM users
@@ -89,13 +111,12 @@ const register = async (req, res) => {
       });
     }
 
-    // Hash password
     const hashedPassword = await bcrypt.hash(password, 12);
 
-    // Simpan ke MySQL
     const [result] = await db.execute(
-      `INSERT INTO users (nama, username, email, password)
-       VALUES (?, ?, ?, ?)`,
+      `INSERT INTO users
+        (nama, username, email, password, auth_provider)
+       VALUES (?, ?, ?, ?, 'local')`,
       [namaBersih, usernameBersih, emailBersih, hashedPassword]
     );
 
@@ -129,7 +150,7 @@ const register = async (req, res) => {
   }
 };
 
-// LOGIN
+// LOGIN EMAIL / USERNAME
 const login = async (req, res) => {
   try {
     const identifier = req.body.identifier ?? req.body.email;
@@ -148,7 +169,6 @@ const login = async (req, res) => {
 
     const idBersih = identifier.trim().toLowerCase();
 
-    // Login bisa menggunakan username atau email
     const [rows] = await db.execute(
       `SELECT id, nama, username, email, password
        FROM users
@@ -164,6 +184,14 @@ const login = async (req, res) => {
     }
 
     const userDB = rows[0];
+
+    // Akun Google tidak memiliki password lokal
+    if (!userDB.password) {
+      return res.status(401).json({
+        message:
+          "Akun ini menggunakan Google Login. Silakan masuk dengan Google.",
+      });
+    }
 
     const passwordCocok = await bcrypt.compare(
       password,
@@ -196,6 +224,166 @@ const login = async (req, res) => {
 
     return res.status(500).json({
       message: "Terjadi kesalahan pada server",
+    });
+  }
+};
+
+// GOOGLE LOGIN
+const googleLogin = async (req, res) => {
+  try {
+    const { credential } = req.body;
+
+    if (!credential || typeof credential !== "string") {
+      return res.status(400).json({
+        message: "Google credential tidak ditemukan",
+      });
+    }
+
+    if (!process.env.GOOGLE_CLIENT_ID) {
+      console.error("GOOGLE_CLIENT_ID belum dikonfigurasi");
+
+      return res.status(500).json({
+        message: "Konfigurasi Google Login belum tersedia",
+      });
+    }
+
+    // Verifikasi token langsung ke Google
+    const ticket = await googleClient.verifyIdToken({
+      idToken: credential,
+      audience: process.env.GOOGLE_CLIENT_ID,
+    });
+
+    const payload = ticket.getPayload();
+
+    if (
+      !payload ||
+      !payload.sub ||
+      !payload.email ||
+      payload.email_verified !== true
+    ) {
+      return res.status(401).json({
+        message: "Identitas Google tidak valid atau belum terverifikasi",
+      });
+    }
+
+    const googleId = payload.sub;
+    const email = payload.email.trim().toLowerCase();
+    const nama = (payload.name || email.split("@")[0]).trim();
+    const fotoProfil = payload.picture || null;
+
+    // 1. Cari akun berdasarkan Google ID
+    const [googleRows] = await db.execute(
+      `SELECT id, nama, username, email
+       FROM users
+       WHERE google_id = ?
+       LIMIT 1`,
+      [googleId]
+    );
+
+    let user;
+
+    if (googleRows.length > 0) {
+      // Akun Google sudah terdaftar
+      user = googleRows[0];
+
+    } else {
+      // 2. Cek apakah email sudah digunakan akun lokal
+      const [emailRows] = await db.execute(
+        `SELECT id
+         FROM users
+         WHERE email = ?
+         LIMIT 1`,
+        [email]
+      );
+
+      if (emailRows.length > 0) {
+        return res.status(409).json({
+          message:
+            "Email ini sudah terdaftar menggunakan akun biasa. Silakan login dengan email dan password terlebih dahulu.",
+        });
+      }
+
+      // 3. Buat akun Google baru
+      let username = buatUsername(email);
+      let result;
+
+      try {
+        [result] = await db.execute(
+          `INSERT INTO users
+            (
+              nama,
+              username,
+              email,
+              password,
+              foto_profil,
+              google_id,
+              auth_provider
+            )
+           VALUES (?, ?, ?, NULL, ?, ?, 'google')`,
+          [
+            nama.slice(0, 100),
+            username,
+            email,
+            fotoProfil,
+            googleId,
+          ]
+        );
+
+      } catch (error) {
+        // Jika terjadi tabrakan username atau login bersamaan,
+        // periksa apakah akun Google sudah berhasil dibuat.
+        if (error.code === "ER_DUP_ENTRY") {
+          const [existingGoogle] = await db.execute(
+            `SELECT id, nama, username, email
+             FROM users
+             WHERE google_id = ?
+             LIMIT 1`,
+            [googleId]
+          );
+
+          if (existingGoogle.length > 0) {
+            user = existingGoogle[0];
+          } else {
+            throw error;
+          }
+        } else {
+          throw error;
+        }
+      }
+
+      if (!user) {
+        user = {
+          id: result.insertId,
+          nama: nama.slice(0, 100),
+          username,
+          email,
+        };
+      }
+    }
+
+    // 4. Buat JWT GunaLagi
+    const token = createToken(user);
+
+    return res.status(200).json({
+      message: "Login Google berhasil",
+      token,
+      user,
+    });
+
+  } catch (error) {
+    console.error("Google Login error:", error.message);
+
+    if (
+      error.message?.includes("Token used too late") ||
+      error.message?.includes("Invalid token")
+    ) {
+      return res.status(401).json({
+        message: "Google token tidak valid atau sudah kedaluwarsa",
+      });
+    }
+
+    return res.status(500).json({
+      message: "Gagal melakukan Google Login",
     });
   }
 };
@@ -233,5 +421,6 @@ const getMe = async (req, res) => {
 module.exports = {
   register,
   login,
+  googleLogin,
   getMe,
 };

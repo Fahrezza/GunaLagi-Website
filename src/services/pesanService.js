@@ -1,137 +1,276 @@
-﻿import { getProfil } from "./authService";
-import { getBarangById } from "./detailBarangService.js";
+﻿
+import { getSession, getToken } from "./authService.js";
 
-const KEY = "pesan";
+const API_URL =
+  import.meta.env.VITE_API_URL || "http://localhost:5000/api";
 
-// Bentuk satu percakapan di penyimpanan:
-// { id, barang: {id, nama, foto, cara}, peserta: [{email, nama, kota, foto} x2],
-//   pesan: [{id, dari(email), teks, waktu}], dibaca: {email: waktu}, diubah }
-// Semua fungsi async supaya nanti bisa diganti fetch ke server tanpa mengubah halaman.
+const API_ORIGIN = API_URL.replace(/\/api\/?$/, "");
 
-function baca() {
-  try {
-    const data = JSON.parse(localStorage.getItem(KEY));
-    return Array.isArray(data) ? data : [];
-  } catch {
-    return [];
+const SOCKET_USER_LAWAN = "__lawan__";
+
+// ======================================================
+// FORMAT URL FOTO
+// ======================================================
+
+function urlFoto(foto) {
+  if (!foto || typeof foto !== "string") return "";
+
+  if (
+    foto.startsWith("data:") ||
+    foto.startsWith("http://") ||
+    foto.startsWith("https://")
+  ) {
+    return foto;
   }
+
+  return `${API_ORIGIN}${foto.startsWith("/") ? "" : "/"}${foto}`;
 }
 
-function tulis(data) {
-  localStorage.setItem(KEY, JSON.stringify(data));
+// ======================================================
+// REQUEST API
+// ======================================================
+
+async function request(endpoint, options = {}) {
+  const token = getToken();
+
+  if (!token) {
+    throw new Error("Sesi login tidak ditemukan. Silakan login kembali.");
+  }
+
+  const response = await fetch(`${API_URL}${endpoint}`, {
+    ...options,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(options.body ? { "Content-Type": "application/json" } : {}),
+      ...options.headers,
+    },
+  });
+
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(data.message || "Terjadi kesalahan pada server");
+  }
+
+  return data;
 }
 
-function saya() {
-  const p = getProfil();
-  if (!p) throw new Error("Belum login");
-  return p;
+// ======================================================
+// IDENTITAS PENGGUNA
+// ======================================================
+
+function penggunaSaya() {
+  const sesi = getSession();
+
+  if (!sesi) {
+    throw new Error("Belum login");
+  }
+
+  return sesi;
 }
 
-// Mengubah rekaman menjadi sudut pandang pengguna yang login.
-function lihat(c, email) {
-  const lawan = c.peserta.find((x) => x.email !== email) ?? { email: "", nama: "Pengguna", kota: "", foto: "" };
-  const batas = c.dibaca?.[email] ?? "";
+// ======================================================
+// MAPPING DATA BACKEND KE FORMAT KOMPONEN CHAT
+// ======================================================
+
+function formatPercakapan(row, emailSaya) {
+  const pesanTerakhir = row.pesanTerakhir;
+
   return {
-    id: c.id,
-    barang: c.barang,
-    lawan,
-    pesan: c.pesan,
-    terakhir: c.pesan[c.pesan.length - 1] ?? null,
-    belumDibaca: c.pesan.filter((m) => m.dari !== email && m.waktu > batas).length,
+    id: String(row.id),
+    permintaanId: row.permintaanId,
+
+    barang: {
+      id: row.barang?.id,
+      nama: row.barang?.nama || "Barang",
+      foto: urlFoto(row.barang?.foto),
+      cara: row.jenis || "",
+    },
+
+    lawan: {
+      id: row.lawan?.id,
+      nama: row.lawan?.nama || "Pengguna",
+      foto: urlFoto(row.lawan?.foto),
+      kota: row.lawan?.kota || "",
+    },
+
+    pesan: [],
+
+    terakhir: pesanTerakhir
+      ? {
+          id: pesanTerakhir.id,
+          dari:
+            Number(pesanTerakhir.pengirimId) ===
+            Number(penggunaSaya().id)
+              ? emailSaya
+              : SOCKET_USER_LAWAN,
+          teks: pesanTerakhir.isi,
+          waktu: pesanTerakhir.dibuat,
+        }
+      : null,
+
+    belumDibaca: Number(row.jumlahBelumDibaca || 0),
   };
 }
 
-const milikSaya = (c, email) => c.peserta.some((x) => x.email === email);
-
-// Daftar percakapan yang sudah berisi pesan, terbaru di atas.
-export async function getPercakapan() {
-  const p = getProfil();
-  if (!p) return [];
-  return baca()
-    .filter((c) => milikSaya(c, p.email) && c.pesan.length > 0)
-    .map((c) => lihat(c, p.email))
-    .sort((a, b) => b.terakhir.waktu.localeCompare(a.terakhir.waktu));
+function formatPesan(row, emailSaya) {
+  return {
+    id: String(row.id),
+    dari: row.milikSaya ? emailSaya : SOCKET_USER_LAWAN,
+    teks: row.isi,
+    waktu: row.dibuat,
+  };
 }
+
+// ======================================================
+// 1. MENGAMBIL DAFTAR PERCAKAPAN
+// ======================================================
+
+export async function getPercakapan() {
+  const sesi = penggunaSaya();
+
+  const data = await request("/chat/percakapan");
+
+  const percakapan = Array.isArray(data.percakapan)
+    ? data.percakapan
+    : [];
+
+  return percakapan.map((row) =>
+    formatPercakapan(row, sesi.email)
+  );
+}
+
+// ======================================================
+// 2. MENGAMBIL DETAIL PERCAKAPAN BERDASARKAN ID
+// ======================================================
 
 export async function getPercakapanById(id) {
-  const p = getProfil();
-  if (!p) return null;
-  const c = baca().find((x) => x.id === id && milikSaya(x, p.email));
-  return c ? lihat(c, p.email) : null;
-}
+  if (!id) return null;
 
-// Buka percakapan untuk satu barang. Tanpa lawanAwal, lawannya pemilik barang
-// (tombol "Hubungi Pemilik"). Dengan lawanAwal, lawannya orang itu (tombol Chat di Permintaan Masuk).
-export async function bukaPercakapanBarang(barangId, lawanAwal = null) {
-  const p = saya();
-  const barang = await getBarangById(barangId);
-  if (!barang) return null;
+  const sesi = penggunaSaya();
 
-  // Barang contoh tidak punya email pemilik, jadi dibuatkan identitas pengganti.
-  const lawan = lawanAwal?.email
-    ? lawanAwal
-    : {
-        email: barang.pemilikEmail || `contoh:${barang.pemilik}`,
-        nama: barang.pemilik ?? "Pengguna",
-        kota: barang.kota ?? "",
-        foto: barang.pemilikFoto ?? "",
-      };
-  if (lawan.email === p.email) return { sendiri: true };
+  const daftar = await getPercakapan();
 
-  const semua = baca();
-  const ada = semua.find(
-    (c) =>
-      String(c.barang.id) === String(barang.id) &&
-      milikSaya(c, p.email) &&
-      milikSaya(c, lawan.email)
+  const percakapan = daftar.find(
+    (item) => String(item.id) === String(id)
   );
-  if (ada) return lihat(ada, p.email);
 
-  const caraId = barang.cara ?? (barang.kategori === "Donasi" ? "donasi" : "barter");
-  const baru = {
-    id: crypto.randomUUID(),
-    barang: { id: barang.id, nama: barang.nama, foto: barang.fotoList?.[0] ?? "", cara: caraId },
-    peserta: [
-      { email: p.email, nama: p.name, kota: p.kota ?? "", foto: p.picture ?? "" },
-      { email: lawan.email, nama: lawan.nama, kota: lawan.kota ?? "", foto: lawan.foto ?? "" },
-    ],
-    pesan: [],
-    dibaca: {},
-    diubah: new Date().toISOString(),
+  if (!percakapan) {
+    return null;
+  }
+
+  const data = await request(
+    `/chat/percakapan/${encodeURIComponent(id)}/pesan`
+  );
+
+  const pesan = Array.isArray(data.pesan)
+    ? data.pesan.map((item) =>
+        formatPesan(item, sesi.email)
+      )
+    : [];
+
+  return {
+    ...percakapan,
+    pesan,
   };
-  // Percakapan kosong yang ditinggalkan dibersihkan supaya penyimpanan tidak menumpuk.
-  tulis([...semua.filter((c) => c.pesan.length > 0), baru]);
-  return lihat(baru, p.email);
 }
+
+// ======================================================
+// 3. MENGAMBIL RIWAYAT PESAN
+// ======================================================
+
+export async function getPesan(id) {
+  if (!id) {
+    throw new Error("ID percakapan tidak valid");
+  }
+
+  const sesi = penggunaSaya();
+
+  const data = await request(
+    `/chat/percakapan/${encodeURIComponent(id)}/pesan`
+  );
+
+  return Array.isArray(data.pesan)
+    ? data.pesan.map((item) =>
+        formatPesan(item, sesi.email)
+      )
+    : [];
+}
+
+// ======================================================
+// 4. MENGIRIM PESAN
+// ======================================================
 
 export async function kirimPesan(id, teks) {
-  const p = saya();
-  const isi = String(teks ?? "").trim();
-  if (!isi) throw new Error("Pesan kosong");
+  if (!id) {
+    throw new Error("Percakapan tidak ditemukan");
+  }
 
-  const semua = baca();
-  const c = semua.find((x) => x.id === id && milikSaya(x, p.email));
-  if (!c) throw new Error("Percakapan tidak ditemukan");
+  if (!teks || !teks.trim()) {
+    throw new Error("Pesan tidak boleh kosong");
+  }
 
-  const waktu = new Date().toISOString();
-  c.pesan.push({ id: crypto.randomUUID(), dari: p.email, teks: isi.slice(0, 1000), waktu });
-  c.dibaca = { ...c.dibaca, [p.email]: waktu };
-  c.diubah = waktu;
-  tulis(semua);
-  return lihat(c, p.email);
+  const data = await request(
+    `/chat/percakapan/${encodeURIComponent(id)}/pesan`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        isi: teks.trim(),
+      }),
+    }
+  );
+
+  const sesi = penggunaSaya();
+
+  return {
+    id: String(data.pesan.id),
+    dari: sesi.email,
+    teks: data.pesan.isi,
+    waktu: data.pesan.dibuat,
+  };
 }
+
+// ======================================================
+// 5. MENANDAI PESAN SUDAH DIBACA
+// ======================================================
 
 export async function tandaiDibaca(id) {
-  const p = saya();
-  const semua = baca();
-  const c = semua.find((x) => x.id === id && milikSaya(x, p.email));
-  if (!c) return;
-  c.dibaca = { ...c.dibaca, [p.email]: new Date().toISOString() };
-  tulis(semua);
+  if (!id) return;
+
+  await getPesan(id);
 }
 
-// Untuk lencana di Navbar.
+// ======================================================
+// 6. MENGHITUNG PESAN BELUM DIBACA
+// ======================================================
+
 export async function getJumlahBelumDibaca() {
   const daftar = await getPercakapan();
-  return daftar.reduce((n, c) => n + c.belumDibaca, 0);
+
+  return daftar.reduce(
+    (total, percakapan) =>
+      total + Number(percakapan.belumDibaca || 0),
+    0
+  );
+}
+
+// ======================================================
+// 7. MEMBUKA PERCAKAPAN DARI HALAMAN BARANG
+// ======================================================
+
+export async function bukaPercakapanBarang(barangId) {
+  if (!barangId) return null;
+
+  const data = await request("/chat/percakapan/buka", {
+    method: "POST",
+    body: JSON.stringify({
+      barangId,
+    }),
+  });
+
+  return {
+    id: String(data.percakapanId),
+    sendiri: false,
+    baru: data.baru,
+  };
 }

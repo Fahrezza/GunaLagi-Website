@@ -30,10 +30,21 @@ export default function BarangCard({ barang, hover = false }) {
     foto,
   } = barang;
 
-  const sumberFotoProfil = urlFotoProfil(fotoProfil || foto_profil);
+  const sumberFotoProfil = urlFotoProfil(
+    fotoProfil || foto_profil
+  );
 
-  // Menggabungkan kota dan provinsi
-  const lokasi = [kota, provinsi]
+  // Mengambil kota dan provinsi dari data barang.
+  const lokasiKota =
+    kota || barang.pemilikKota || barang.pemilik_kota || "";
+
+  const lokasiProvinsi =
+    provinsi ||
+    barang.pemilikProvinsi ||
+    barang.pemilik_provinsi ||
+    "";
+
+  const lokasi = [lokasiKota, lokasiProvinsi]
     .filter(Boolean)
     .join(", ");
 
