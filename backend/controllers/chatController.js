@@ -2,7 +2,134 @@
 const db = require("../config/database");
 
 // ======================================================
-// 1. MENGAMBIL DAFTAR PERCAKAPAN
+// 1. MEMBUKA ATAU MEMBUAT PERCAKAPAN DARI BARANG
+// ======================================================
+
+exports.bukaPercakapanBarang = async (req, res) => {
+  let connection;
+
+  try {
+    const userId = req.user.id;
+    const { barangId } = req.body;
+
+    if (
+      !barangId ||
+      !Number.isInteger(Number(barangId)) ||
+      Number(barangId) <= 0
+    ) {
+      return res.status(400).json({
+        message: "ID barang tidak valid",
+      });
+    }
+
+    connection = await db.getConnection();
+    await connection.beginTransaction();
+
+    // Ambil dan kunci data barang.
+    const [barangRows] = await connection.execute(
+      `SELECT id, user_id, status
+       FROM barang
+       WHERE id = ?
+       LIMIT 1
+       FOR UPDATE`,
+      [barangId]
+    );
+
+    if (barangRows.length === 0) {
+      await connection.rollback();
+
+      return res.status(404).json({
+        message: "Barang tidak ditemukan",
+      });
+    }
+
+    const barang = barangRows[0];
+    const pemilikId = barang.user_id;
+
+    // Pengguna tidak boleh menghubungi dirinya sendiri.
+    if (Number(pemilikId) === Number(userId)) {
+      await connection.rollback();
+
+      return res.status(400).json({
+        message: "Kamu tidak bisa menghubungi diri sendiri",
+      });
+    }
+
+    // Cari percakapan yang sudah tersedia.
+    const [percakapanRows] = await connection.execute(
+      `SELECT id
+       FROM percakapan
+       WHERE barang_id = ?
+         AND pemilik_id = ?
+         AND pengaju_id = ?
+       LIMIT 1`,
+      [barangId, pemilikId, userId]
+    );
+
+    // Jika percakapan sudah ada, gunakan kembali.
+    if (percakapanRows.length > 0) {
+      const percakapanId = percakapanRows[0].id;
+
+      await connection.commit();
+
+      return res.status(200).json({
+        message: "Percakapan berhasil dibuka",
+        percakapanId,
+        baru: false,
+      });
+    }
+
+    // Percakapan baru hanya boleh dibuat
+    // jika barang masih tersedia.
+    if (barang.status !== "tersedia") {
+      await connection.rollback();
+
+      return res.status(400).json({
+        message: "Barang sudah tidak tersedia",
+      });
+    }
+
+    // Buat percakapan tanpa permintaan barter/donasi.
+    // Unique index mencegah percakapan duplikat.
+    const [hasil] = await connection.execute(
+      `INSERT INTO percakapan
+        (permintaan_id, barang_id, pemilik_id, pengaju_id)
+       VALUES (NULL, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)`,
+      [barangId, pemilikId, userId]
+    );
+
+    const percakapanId = hasil.insertId;
+
+    await connection.commit();
+
+    return res.status(201).json({
+      message: "Percakapan berhasil dibuat",
+      percakapanId,
+      baru: true,
+    });
+
+  } catch (error) {
+    if (connection) {
+      await connection.rollback();
+    }
+
+    console.error("bukaPercakapanBarang:", error);
+
+    return res.status(500).json({
+      message: "Gagal membuka percakapan",
+    });
+
+  } finally {
+    if (connection) {
+      connection.release();
+    }
+  }
+};
+
+
+// ======================================================
+// 2. MENGAMBIL DAFTAR PERCAKAPAN
 // ======================================================
 
 exports.getPercakapan = async (req, res) => {
@@ -18,7 +145,7 @@ exports.getPercakapan = async (req, res) => {
           c.created_at,
           c.updated_at,
 
-          p.jenis,
+          COALESCE(p.jenis, b.cara) AS jenis,
           p.status AS status_permintaan,
 
           b.id AS barang_id,
@@ -52,11 +179,11 @@ exports.getPercakapan = async (req, res) => {
 
        FROM percakapan c
 
-       INNER JOIN permintaan p
+       LEFT JOIN permintaan p
          ON p.id = c.permintaan_id
 
        INNER JOIN barang b
-         ON b.id = p.barang_id
+         ON b.id = c.barang_id
 
        INNER JOIN users lawan
          ON lawan.id = CASE
@@ -131,7 +258,7 @@ exports.getPercakapan = async (req, res) => {
 
 
 // ======================================================
-// 2. MENGAMBIL RIWAYAT PESAN
+// 3. MENGAMBIL RIWAYAT PESAN
 // ======================================================
 
 exports.getPesan = async (req, res) => {
@@ -217,7 +344,7 @@ exports.getPesan = async (req, res) => {
 
 
 // ======================================================
-// 3. MENGIRIM PESAN
+// 4. MENGIRIM PESAN
 // ======================================================
 
 exports.kirimPesan = async (req, res) => {

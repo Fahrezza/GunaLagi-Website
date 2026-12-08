@@ -5,16 +5,31 @@ const router = express.Router();
 const authMiddleware = require("../middleware/authMiddleware");
 const chatController = require("../controllers/chatController");
 
-// Semua endpoint chat wajib menggunakan JWT
+// Semua endpoint chat wajib menggunakan JWT.
 router.use(authMiddleware);
 
-// Mengambil daftar percakapan
-router.get("/percakapan", chatController.getPercakapan);
+// Membuka atau membuat percakapan dari halaman barang.
+router.post(
+  "/percakapan/buka",
+  chatController.bukaPercakapanBarang
+);
 
-// Mengambil riwayat pesan berdasarkan ID percakapan
-router.get("/percakapan/:id/pesan", chatController.getPesan);
+// Mengambil daftar percakapan.
+router.get(
+  "/percakapan",
+  chatController.getPercakapan
+);
 
-// Mengirim pesan
-router.post("/percakapan/:id/pesan", chatController.kirimPesan);
+// Mengambil riwayat pesan.
+router.get(
+  "/percakapan/:id/pesan",
+  chatController.getPesan
+);
+
+// Mengirim pesan.
+router.post(
+  "/percakapan/:id/pesan",
+  chatController.kirimPesan
+);
 
 module.exports = router;

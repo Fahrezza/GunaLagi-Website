@@ -153,15 +153,15 @@ exports.tambahPermintaan = async (req, res) => {
     // Simpan permintaan beserta cara pengambilan
     const [hasilPermintaan] = await connection.execute(
       `INSERT INTO permintaan
-        (
-          barang_id,
-          pemilik_id,
-          pengaju_id,
-          jenis,
-          pesan,
-          tawaran,
-          cara_pengambilan
-        )
+       (
+         barang_id,
+         pemilik_id,
+         pengaju_id,
+         jenis,
+         pesan,
+         tawaran,
+         cara_pengambilan
+       )
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
       [
         barangId,
@@ -177,19 +177,60 @@ exports.tambahPermintaan = async (req, res) => {
     // Ambil ID permintaan yang baru dibuat
     const permintaanId = hasilPermintaan.insertId;
 
-    // Buat percakapan otomatis
-    const [hasilPercakapan] = await connection.execute(
-      `INSERT INTO percakapan
-        (permintaan_id, pemilik_id, pengaju_id)
-       VALUES (?, ?, ?)`,
-      [
-        permintaanId,
-        barang.user_id,
-        pengajuId,
-      ]
+    // ==================================================
+    // GUNAKAN PERCAKAPAN YANG SUDAH ADA
+    // ATAU BUAT PERCAKAPAN BARU
+    // ==================================================
+
+    const [percakapanSebelumnya] = await connection.execute(
+      `SELECT id, permintaan_id
+       FROM percakapan
+       WHERE barang_id = ?
+         AND pemilik_id = ?
+         AND pengaju_id = ?
+       LIMIT 1
+       FOR UPDATE`,
+      [barangId, barang.user_id, pengajuId]
     );
 
-    const percakapanId = hasilPercakapan.insertId;
+    let percakapanId;
+
+    if (percakapanSebelumnya.length > 0) {
+      const percakapan = percakapanSebelumnya[0];
+
+      percakapanId = percakapan.id;
+
+      // Hubungkan percakapan langsung dengan permintaan baru
+      if (percakapan.permintaan_id == null) {
+        await connection.execute(
+          `UPDATE percakapan
+           SET permintaan_id = ?
+           WHERE id = ?
+             AND permintaan_id IS NULL`,
+          [permintaanId, percakapanId]
+        );
+      }
+    } else {
+      // Buat percakapan baru jika belum tersedia
+      const [hasilPercakapan] = await connection.execute(
+        `INSERT INTO percakapan
+         (
+           permintaan_id,
+           barang_id,
+           pemilik_id,
+           pengaju_id
+         )
+         VALUES (?, ?, ?, ?)`,
+        [
+          permintaanId,
+          barangId,
+          barang.user_id,
+          pengajuId,
+        ]
+      );
+
+      percakapanId = hasilPercakapan.insertId;
+    }
 
     await connection.commit();
 
@@ -213,7 +254,6 @@ exports.tambahPermintaan = async (req, res) => {
   }
 };
 
-
 // ======================================================
 // 2. MENGAMBIL PERMINTAAN MASUK DAN TERKIRIM
 // ======================================================
@@ -224,34 +264,34 @@ exports.getPermintaan = async (req, res) => {
 
     const [rows] = await db.execute(
       `SELECT
-          p.id,
-          p.barang_id,
-          p.pemilik_id,
-          p.pengaju_id,
-          p.jenis,
-          p.pesan,
-          p.tawaran,
-          p.cara_pengambilan,
-          p.status,
-          p.created_at AS dibuat,
-          p.updated_at AS diprosesPada,
+         p.id,
+         p.barang_id,
+         p.pemilik_id,
+         p.pengaju_id,
+         p.jenis,
+         p.pesan,
+         p.tawaran,
+         p.cara_pengambilan,
+         p.status,
+         p.created_at AS dibuat,
+         p.updated_at AS diprosesPada,
 
-          b.nama AS namaBarang,
-          b.kategori AS kategoriBarang,
+         b.nama AS namaBarang,
+         b.kategori AS kategoriBarang,
 
-          (
-            SELECT fb.foto
-            FROM foto_barang fb
-            WHERE fb.barang_id = b.id
-            ORDER BY fb.urutan ASC, fb.id ASC
-            LIMIT 1
-          ) AS fotoBarang,
+         (
+           SELECT fb.foto
+           FROM foto_barang fb
+           WHERE fb.barang_id = b.id
+           ORDER BY fb.urutan ASC, fb.id ASC
+           LIMIT 1
+         ) AS fotoBarang,
 
-          u.id AS lawanId,
-          u.nama AS lawanNama,
-          u.email AS lawanEmail,
-          u.kota AS lawanKota,
-          u.foto_profil AS lawanFoto
+         u.id AS lawanId,
+         u.nama AS lawanNama,
+         u.email AS lawanEmail,
+         u.kota AS lawanKota,
+         u.foto_profil AS lawanFoto
 
        FROM permintaan p
 
@@ -322,7 +362,6 @@ exports.getPermintaan = async (req, res) => {
   }
 };
 
-
 // ======================================================
 // 3. MENERIMA / MENOLAK PERMINTAAN
 // ======================================================
@@ -348,10 +387,10 @@ exports.ubahStatus = async (req, res) => {
     // Ambil permintaan dan kunci barang terkait
     const [rows] = await connection.execute(
       `SELECT
-          p.id,
-          p.barang_id,
-          p.status,
-          b.status AS status_barang
+         p.id,
+         p.barang_id,
+         p.status,
+         b.status AS status_barang
        FROM permintaan p
        INNER JOIN barang b
          ON b.id = p.barang_id
@@ -466,7 +505,6 @@ exports.ubahStatus = async (req, res) => {
   }
 };
 
-
 // ======================================================
 // 4. MENGAMBIL RIWAYAT TRANSAKSI
 // ======================================================
@@ -477,26 +515,26 @@ exports.getRiwayat = async (req, res) => {
 
     const [rows] = await db.execute(
       `SELECT
-          p.id,
-          p.barang_id,
-          p.pemilik_id,
-          p.pengaju_id,
-          p.cara_pengambilan,
-          p.created_at AS dibuat,
-          p.updated_at AS diprosesPada,
+         p.id,
+         p.barang_id,
+         p.pemilik_id,
+         p.pengaju_id,
+         p.cara_pengambilan,
+         p.created_at AS dibuat,
+         p.updated_at AS diprosesPada,
 
-          b.nama AS namaBarang,
+         b.nama AS namaBarang,
 
-          (
-            SELECT fb.foto
-            FROM foto_barang fb
-            WHERE fb.barang_id = b.id
-            ORDER BY fb.urutan ASC, fb.id ASC
-            LIMIT 1
-          ) AS fotoBarang,
+         (
+           SELECT fb.foto
+           FROM foto_barang fb
+           WHERE fb.barang_id = b.id
+           ORDER BY fb.urutan ASC, fb.id ASC
+           LIMIT 1
+         ) AS fotoBarang,
 
-          u.nama AS namaLawan,
-          u.foto_profil AS fotoLawan
+         u.nama AS namaLawan,
+         u.foto_profil AS fotoLawan
 
        FROM permintaan p
 

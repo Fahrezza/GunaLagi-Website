@@ -261,27 +261,16 @@ export async function getJumlahBelumDibaca() {
 export async function bukaPercakapanBarang(barangId) {
   if (!barangId) return null;
 
-  const sesi = penggunaSaya();
-
-  const daftar = await getPercakapan();
-
-  const percakapan = daftar.find(
-    (item) => String(item.barang.id) === String(barangId)
-  );
-
-  if (percakapan) {
-    return {
-      id: percakapan.id,
-      sendiri: false,
-    };
-  }
+  const data = await request("/chat/percakapan/buka", {
+    method: "POST",
+    body: JSON.stringify({
+      barangId,
+    }),
+  });
 
   return {
-    id: null,
+    id: String(data.percakapanId),
     sendiri: false,
-    belumAda: true,
-    pesan:
-      "Belum ada percakapan. Kirim permintaan barter atau donasi terlebih dahulu.",
-    penggunaId: sesi.id,
+    baru: data.baru,
   };
 }
