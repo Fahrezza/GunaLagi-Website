@@ -15,6 +15,7 @@ const barangRoutes = require("./routes/barangRoutes");
 const profilRoutes = require("./routes/profilRoutes");
 const permintaanRoutes = require("./routes/permintaanRoutes");
 const chatRoutes = require("./routes/chatRoutes");
+const laporanRoutes = require("./routes/laporanRoutes");
 
 const app = express();
 const httpServer = http.createServer(app);
@@ -68,6 +69,7 @@ app.use("/api/barang", barangRoutes);
 app.use("/api/profil", profilRoutes);
 app.use("/api/permintaan", permintaanRoutes);
 app.use("/api/chat", chatRoutes);
+app.use("/api/laporan", laporanRoutes);
 
 // ======================================================
 // 5. AUTENTIKASI SOCKET.IO DENGAN JWT

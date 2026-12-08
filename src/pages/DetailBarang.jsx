@@ -1,6 +1,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+
 import Navbar from "../components/Navbar.jsx";
 import Breadcrumb from "../components/detail/Breadcrumb.jsx";
 import GaleriFoto from "../components/detail/GaleriFoto.jsx";
@@ -20,11 +21,8 @@ import {
   getBarangSerupa,
 } from "../services/detailBarangService.js";
 
-import {
-  getPermintaan,
-} from "../services/permintaanService.js";
+import { getPermintaan } from "../services/permintaanService.js";
 
-import { getFavorit, ubahFavorit } from "../services/favoritService.js";
 import { KONDISI, CARA } from "../data/opsiBarang.js";
 import { kategori } from "../data/kategori.js";
 import { salinTeks } from "../utils/salin.js";
@@ -33,7 +31,6 @@ const awal = {
   id: null,
   barang: null,
   serupa: [],
-  favorit: false,
   galat: false,
   sudahMengajukan: false,
   pemeriksaanPermintaanGagal: false,
@@ -47,7 +44,10 @@ const SERVER_URL = API_URL.replace(/\/api\/?$/, "");
 function urlFotoProfil(foto) {
   if (!foto) return "";
 
-  if (foto.startsWith("http://") || foto.startsWith("https://")) {
+  if (
+    foto.startsWith("http://") ||
+    foto.startsWith("https://")
+  ) {
     return foto;
   }
 
@@ -69,7 +69,7 @@ export default function DetailBarang() {
     window.scrollTo(0, 0);
   }, [id]);
 
-  // Mengambil detail barang, barang serupa, favorit,
+  // Mengambil detail barang, barang serupa,
   // dan memeriksa riwayat permintaan pengguna.
   useEffect(() => {
     let batal = false;
@@ -81,10 +81,6 @@ export default function DetailBarang() {
         const serupa = barang
           ? await getBarangSerupa(barang)
           : [];
-
-        const favorit = barang
-          ? (await getFavorit()).includes(barang.id)
-          : false;
 
         let sudahMengajukan = false;
         let pemeriksaanPermintaanGagal = false;
@@ -115,7 +111,6 @@ export default function DetailBarang() {
             id,
             barang,
             serupa,
-            favorit,
             galat: false,
             sudahMengajukan,
             pemeriksaanPermintaanGagal,
@@ -129,7 +124,6 @@ export default function DetailBarang() {
             id,
             barang: null,
             serupa: [],
-            favorit: false,
             galat: true,
             sudahMengajukan: false,
             pemeriksaanPermintaanGagal: false,
@@ -156,7 +150,6 @@ export default function DetailBarang() {
   const {
     barang,
     serupa,
-    favorit,
     galat,
     sudahMengajukan,
     pemeriksaanPermintaanGagal,
@@ -231,8 +224,6 @@ export default function DetailBarang() {
   const labelKategori =
     kategori.find((k) => k.slug === barang.kategoriBarang)?.nama ?? "-";
 
-  const jumlahTertarik = barang.tertarik + (favorit ? 1 : 0);
-
   // Mengambil foto profil dari respons API.
   const fotoPemilik = urlFotoProfil(
     barang.fotoProfil ||
@@ -267,26 +258,6 @@ export default function DetailBarang() {
       ok ? "Tautan disalin" : "Gagal menyalin tautan"
     );
   };
-
-  const ubahFav = () =>
-    gerbang(async () => {
-      try {
-        const baru = await ubahFavorit(barang.id);
-
-        setHasil((h) => ({
-          ...h,
-          favorit: baru,
-        }));
-
-        tampilToast(
-          baru
-            ? "Ditambahkan ke favorit"
-            : "Dihapus dari favorit"
-        );
-      } catch {
-        tampilToast("Gagal menyimpan favorit. Coba lagi.");
-      }
-    });
 
   const bukaLapor = () =>
     gerbang(() => setLaporBuka(true));
@@ -325,8 +296,6 @@ export default function DetailBarang() {
             />
 
             <AksiIkon
-              favorit={favorit}
-              onFavorit={ubahFav}
               onBagikan={bagikan}
               onLapor={bukaLapor}
               milikSendiri={milikSendiri}
@@ -338,7 +307,6 @@ export default function DetailBarang() {
           barang={barang}
           labelCara={labelCara}
           labelKondisi={labelKondisi}
-          tertarik={jumlahTertarik}
         />
 
         <div className="mt-6 grid grid-cols-[1.6fr_1fr] gap-6">
